@@ -274,19 +274,44 @@ async function handleAlbumLookup(id, source) {
   };
 }
 
-async function handleArtistDiscography(id) {
-  const res = await fetch(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=35`);
-  const data = await res.json();
-  return {
-    albums: (data.data || []).map((a) => ({
-      id: String(a.id),
-      title: a.title,
-      year: a.release_date ? a.release_date.slice(0, 4) : '',
-      cover: a.cover_medium || a.cover || '',
-      recordType: a.record_type || 'album',
-      source: 'deezer'
-    }))
-  };
+async function handleArtistDiscography(id, name = '') {
+  try {
+    if (id) {
+      const res = await fetch(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=35`);
+      const data = await res.json();
+      if (data.data && data.data.length > 0) {
+        return {
+          albums: data.data.map((a) => ({
+            id: String(a.id),
+            title: a.title,
+            year: a.release_date ? a.release_date.slice(0, 4) : '',
+            cover: a.cover_medium || a.cover || '',
+            recordType: a.record_type || 'album',
+            source: 'deezer'
+          }))
+        };
+      }
+    }
+  } catch {
+    // Fallback to iTunes artist albums lookup by name
+  }
+
+  if (name) {
+    const itRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=album&limit=25`);
+    const itData = await itRes.json();
+    return {
+      albums: (itData.results || []).map((a) => ({
+        id: String(a.collectionId),
+        title: a.collectionName,
+        year: a.releaseDate ? a.releaseDate.slice(0, 4) : '',
+        cover: (a.artworkUrl100 || '').replace('100x100', '300x300'),
+        recordType: 'album',
+        source: 'itunes'
+      }))
+    };
+  }
+
+  return { albums: [] };
 }
 
 /* ============================================================================
