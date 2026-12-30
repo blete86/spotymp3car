@@ -9,6 +9,7 @@ import {
   FileDown,
   Copy,
   PackagePlus,
+  ListPlus,
   Loader2,
   PauseCircle,
   PlayCircle,
@@ -34,13 +35,15 @@ export default function TrackList() {
     config,
     setConfig,
     workerFetch,
+    propagateResolvedUrl,
     currentCollection,
     setCurrentCollection,
     loadingCollection,
     requestAddToCrate,
+    requestAddToMyList,
     updateHistoryStatus,
     recordHistory,
-    setPreviewTrack,
+    playQueueAt,
     showToast
   } = useApp();
 
@@ -55,7 +58,6 @@ export default function TrackList() {
   const [containerFormat, setContainerFormat] = useState('crawljob');
   const pauseRef = useRef(false);
 
-  // Skeleton Reveal while loading album
   if (loadingCollection) {
     return (
       <div className="space-y-6 py-4 animate-reveal">
@@ -84,9 +86,14 @@ export default function TrackList() {
   const selectedTracks = tracks.filter((t) => t.selected);
   const matchedSelectedTracks = selectedTracks.filter((t) => t.ytMatch?.url);
 
-  const packageName = currentCollection.artist
-    ? `${currentCollection.artist} - ${currentCollection.title}${currentCollection.year ? ` (${currentCollection.year})` : ''}`
-    : currentCollection.title;
+  const packageName =
+    currentCollection.artist &&
+    currentCollection.artist !== 'Spotify Playlist' &&
+    currentCollection.artist !== currentCollection.title
+      ? `${currentCollection.artist} - ${currentCollection.title}${
+          currentCollection.year ? ` (${currentCollection.year})` : ''
+        }`
+      : currentCollection.title;
 
   const toggleTrack = (id) => {
     setCurrentCollection((prev) => ({
@@ -125,7 +132,6 @@ export default function TrackList() {
     );
   };
 
-  // Returns latest tracks state after Smart Match finishes so handleAddToCrate can chain seamlessly!
   const runSmartMatch = async (onlyUnmatched = false) => {
     const targets = tracks.filter((t) => t.selected && (!onlyUnmatched || !t.ytMatch));
     if (!targets.length) {
@@ -171,6 +177,10 @@ export default function TrackList() {
               })
             });
 
+            if (res.bestMatch) {
+              propagateResolvedUrl(trk.artist, trk.title, res.bestMatch);
+            }
+
             const matchObj = {
               ytMatch: res.bestMatch || null,
               alternatives: res.alternatives || [],
@@ -207,15 +217,37 @@ export default function TrackList() {
     }
 
     setMatchingActive(false);
-    showToast(`Smart Match completado (${completed} pistas procesadas)`, 'success');
+    const mergedTracks = tracks.map((t) => (updatedMap.has(t.id) ? { ...t, ...updatedMap.get(t.id) } : t));
 
-    return tracks.map((t) => (updatedMap.has(t.id) ? { ...t, ...updatedMap.get(t.id) } : t));
+    // Also persist updated rawCollection with matched URLs in history so it never loses resolved URLs!
+    recordHistory({
+      id: currentCollection.id,
+      title: packageName,
+      subtitle: `${mergedTracks.length} pistas (${currentCollection.sourceType})`,
+      cover: currentCollection.cover,
+      trackCount: mergedTracks.length,
+      payload: {
+        id: currentCollection.id,
+        packageName,
+        cover: currentCollection.cover,
+        rawCollection: { ...currentCollection, tracks: mergedTracks }
+      }
+    });
+
+    showToast(`Smart Match completado (${completed} pistas procesadas)`, 'success');
+    return mergedTracks;
   };
 
   const handleSwapAlternative = (trackId, altItem) => {
     setCurrentCollection((prev) => ({
       ...prev,
-      tracks: prev.tracks.map((t) => (t.id === trackId ? { ...t, ytMatch: altItem } : t))
+      tracks: prev.tracks.map((t) => {
+        if (t.id === trackId) {
+          propagateResolvedUrl(t.artist, t.title, altItem);
+          return { ...t, ytMatch: altItem };
+        }
+        return t;
+      })
     }));
     setOpenAltId(null);
   };
@@ -237,26 +269,79 @@ export default function TrackList() {
     };
   };
 
-  // Fixed & Smart "Añadir a Bandeja": if not matched yet, auto-matches first and then opens CrateChoiceModal!
   const handleAddToCrate = async () => {
     if (!selectedTracks.length) {
       showToast('Marca al menos una canción de la lista.', 'error');
       return;
     }
-
     let sourceTracks = tracks;
-    const unmatchedSelected = selectedTracks.filter((t) => !t.ytMatch?.url);
-    if (unmatchedSelected.length > 0) {
+    if (selectedTracks.some((t) => !t.ytMatch?.url)) {
       showToast('Buscando enlaces de YouTube antes de elegir bandeja...', 'info');
       sourceTracks = await runSmartMatch(true);
     }
-
     const pkg = buildPackageFromList(sourceTracks);
     if (!pkg.tracks.length) {
       showToast('No se encontraron enlaces de YouTube válidos para añadir.', 'error');
       return;
     }
     requestAddToCrate(pkg);
+  };
+
+  const handleSaveToMyLists = () => {
+    if (!selectedTracks.length) {
+      showToast('Marca al menos una canción para guardar en Mis Listas.', 'error');
+      return;
+    }
+    const normalized = selectedTracks.map((t) => ({
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      album: t.album || currentCollection.title,
+      cover: t.cover || currentCollection.cover,
+      durationMs: t.durationMs,
+      url: t.ytMatch?.url || '',
+      videoId: t.ytMatch?.videoId || '',
+      ytTitle: t.ytMatch?.title || ''
+    }));
+    requestAddToMyList(normalized, packageName);
+  };
+
+  const buildPlayableQueue = () =>
+    selectedTracks.map((t) => ({
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      album: t.album || currentCollection.title,
+      cover: t.cover || currentCollection.cover,
+      durationMs: t.durationMs,
+      url: t.ytMatch?.url || '',
+      videoId: t.ytMatch?.videoId || '',
+      ytTitle: t.ytMatch?.title || ''
+    }));
+
+  const handlePlayAllSelected = () => {
+    const q = buildPlayableQueue();
+    if (!q.length) {
+      showToast('Marca al menos una canción para reproducir.', 'error');
+      return;
+    }
+    playQueueAt(q, 0);
+  };
+
+  const handlePlayTrackInContext = (trk) => {
+    const allList = tracks.map((t) => ({
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      album: t.album || currentCollection.title,
+      cover: t.cover || currentCollection.cover,
+      durationMs: t.durationMs,
+      url: t.ytMatch?.url || '',
+      videoId: t.ytMatch?.videoId || '',
+      ytTitle: t.ytMatch?.title || ''
+    }));
+    const idx = allList.findIndex((x) => x.id === trk.id);
+    playQueueAt(allList, Math.max(0, idx));
   };
 
   const handleDirectCNL2 = async () => {
@@ -276,7 +361,7 @@ export default function TrackList() {
         cover: currentCollection.cover,
         trackCount: count,
         status: 'sent',
-        payload: pkg
+        payload: { ...pkg, rawCollection: currentCollection }
       });
       updateHistoryStatus(currentCollection.id, 'sent');
       showToast(`Enviadas ${count} pistas a JDownloader (127.0.0.1:9666)`, 'success');
@@ -294,14 +379,13 @@ export default function TrackList() {
     if (!pkg.tracks.length) return;
 
     const cleanFile = sanitizeFilename(packageName) || 'SonarSync_Album';
-
     if (containerFormat === 'crawljob') {
       const content = buildCrawljobContent([pkg], {
         autoStart: config.autoStartJD,
         numberedSubpackages: config.numberedSubpackages
       });
       triggerDownload(content, `${cleanFile}.crawljob`);
-      showToast(`Descargado ${cleanFile}.crawljob (detección nativa mp4/m4a)`, 'success');
+      showToast(`Descargado ${cleanFile}.crawljob`, 'success');
     } else {
       const urls = pkg.tracks.map((t) => t.url);
       const rsdf = generateRSDFContent(urls);
@@ -334,10 +418,12 @@ export default function TrackList() {
   const pct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
 
   return (
-    <div className={`${isFluidTheme ? 'space-y-8' : 'theme-card p-5 sm:p-7 space-y-6'} animate-reveal`}>
-      {/* LARGE HERO COVER & ALBUM INFO */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b"
-           style={{ borderColor: 'var(--border-color)' }}>
+    <div className={`${isFluidTheme ? 'space-y-7' : 'theme-card p-5 sm:p-7 space-y-6'} animate-reveal`}>
+      {/* HERO COVER & ALBUM/PLAYLIST INFO */}
+      <div
+        className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b"
+        style={{ borderColor: 'var(--border-color)' }}
+      >
         <div className="flex flex-col sm:flex-row sm:items-end gap-6">
           {currentCollection.cover ? (
             <img
@@ -368,33 +454,41 @@ export default function TrackList() {
             <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
               {currentCollection.title}
             </h2>
-            {currentCollection.artist && (
+            {currentCollection.artist && currentCollection.artist !== currentCollection.title && (
               <p className="text-base sm:text-lg font-semibold opacity-85">{currentCollection.artist}</p>
             )}
             <p className="text-xs opacity-65 pt-1">
               {selectedTracks.length} de {tracks.length} canciones seleccionadas •{' '}
-              {matchedSelectedTracks.length} listas con enlace YouTube
+              {matchedSelectedTracks.length} con URL de YouTube lista
             </p>
           </div>
         </div>
 
-        {/* BUTTON-TO-PROGRESS SMART MATCH + MULTI-CRATE BUTTON */}
-        <div className="flex flex-wrap items-center gap-3">
+        {/* PRIMARY ACTIONS: Play All, Smart Match, Mis Listas & Bandeja JD */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handlePlayAllSelected}
+            disabled={!selectedTracks.length}
+            className="px-4 py-3 rounded-full text-xs font-bold theme-elevated hover:scale-[1.02] flex items-center gap-1.5 transition"
+          >
+            <Play className="w-4 h-4 fill-current" style={{ color: 'var(--accent-primary)' }} />
+            <span>Escuchar ({selectedTracks.length})</span>
+          </button>
+
           {!matchingActive ? (
             <button
               type="button"
               onClick={() => runSmartMatch(false)}
               disabled={!selectedTracks.length}
-              className="theme-btn-primary px-6 py-3.5 text-xs sm:text-sm flex items-center gap-2 shadow-xl"
+              className="theme-btn-primary px-5 py-3 text-xs sm:text-sm flex items-center gap-2 shadow-xl"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Buscar Enlaces YouTube ({selectedTracks.length})</span>
+              <span>Buscar Enlaces YouTube</span>
             </button>
           ) : (
             <div className="flex items-center gap-2">
-              <div
-                className="relative overflow-hidden h-12 w-56 rounded-full theme-surface flex items-center justify-center text-xs font-bold shadow-inner"
-              >
+              <div className="relative overflow-hidden h-11 w-52 rounded-full theme-surface flex items-center justify-center text-xs font-bold shadow-inner">
                 <div
                   className="absolute inset-y-0 left-0 transition-all duration-300"
                   style={{
@@ -417,7 +511,7 @@ export default function TrackList() {
                   pauseRef.current = !pauseRef.current;
                   setPaused(pauseRef.current);
                 }}
-                className="px-3.5 py-3 rounded-full text-xs font-bold theme-surface flex items-center gap-1.5"
+                className="px-3 py-2.5 rounded-full text-xs font-bold theme-surface flex items-center gap-1"
               >
                 {paused ? (
                   <>
@@ -434,12 +528,22 @@ export default function TrackList() {
 
           <button
             type="button"
+            onClick={handleSaveToMyLists}
+            disabled={!selectedTracks.length}
+            className="px-4 py-3 rounded-full text-xs font-bold theme-surface hover:opacity-100 opacity-90 flex items-center gap-1.5 transition"
+          >
+            <ListPlus className="w-4 h-4" style={{ color: 'var(--accent-secondary)' }} />
+            <span>A Mis Listas...</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleAddToCrate}
             disabled={matchingActive || !selectedTracks.length}
-            className="px-5 py-3.5 rounded-full text-xs sm:text-sm font-bold theme-elevated hover:scale-[1.02] active:scale-95 disabled:opacity-40 flex items-center gap-2 transition"
+            className="px-4 py-3 rounded-full text-xs font-bold theme-elevated hover:scale-[1.02] disabled:opacity-40 flex items-center gap-1.5 transition"
           >
             <PackagePlus className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-            <span>Añadir a Bandeja...</span>
+            <span>A Bandeja JD...</span>
           </button>
         </div>
       </div>
@@ -451,8 +555,8 @@ export default function TrackList() {
         </div>
       )}
 
-      {/* ACTION RIBBON (Frameless on new themes) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+      {/* ACTION RIBBON */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-1">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -479,7 +583,6 @@ export default function TrackList() {
           </button>
         </div>
 
-        {/* 3 JDownloader Buttons (Auto-match if clicked directly!) */}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -524,7 +627,7 @@ export default function TrackList() {
         </div>
       </div>
 
-      {/* FRAMELESS TRACKLIST ROWS WITH VELOCITY TILT & LIQUID HEART */}
+      {/* TRACKLIST ROWS */}
       <div className="space-y-1">
         {tracks.map((trk, idx) => (
           <div
@@ -538,12 +641,10 @@ export default function TrackList() {
           >
             <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                {/* Liquid Heart or Elastic Check */}
                 <button
                   type="button"
                   onClick={() => toggleTrack(trk.id)}
                   className="shrink-0 focus:outline-none"
-                  title={trk.selected ? 'Quitar selección' : 'Seleccionar pista'}
                 >
                   {useLiquidHeart ? (
                     <Heart
@@ -591,8 +692,8 @@ export default function TrackList() {
                 </div>
               </div>
 
-              {/* YouTube Match Result + MiniPlayer + Alternatives */}
-              <div className="flex items-center gap-2 shrink-0 ml-10 sm:ml-0">
+              {/* Right Actions: Always allow immediate Play (auto-resolves if needed) + Save to Mis Listas */}
+              <div className="flex items-center gap-1.5 shrink-0 ml-10 sm:ml-0">
                 {trk.matchStatus === 'matching' && (
                   <span className="text-xs font-mono flex items-center gap-1.5 opacity-75">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
@@ -602,7 +703,7 @@ export default function TrackList() {
 
                 {trk.ytMatch && (
                   <>
-                    <div className="hidden lg:flex flex-col items-end max-w-[260px]">
+                    <div className="hidden lg:flex flex-col items-end max-w-[240px]">
                       <span className="text-xs truncate w-full text-right font-medium">
                         {trk.ytMatch.title}
                       </span>
@@ -626,24 +727,49 @@ export default function TrackList() {
                         ? '● Aprox'
                         : '● Match'}
                     </span>
+                  </>
+                )}
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPreviewTrack({
+                {/* Play in Global Deck (auto-fetches URL if not matched yet!) */}
+                <button
+                  type="button"
+                  onClick={() => handlePlayTrackInContext(trk)}
+                  title="Reproducir en el cuadro de mandos"
+                  className="p-2 rounded-full theme-surface hover:scale-110 transition"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                </button>
+
+                {/* Quick Add Single Track to Mis Listas */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    requestAddToMyList(
+                      [
+                        {
+                          id: trk.id,
                           title: trk.title,
                           artist: trk.artist,
-                          videoId: trk.ytMatch.videoId,
-                          ytTitle: trk.ytMatch.title
-                        })
-                      }
-                      title="Pre-escuchar"
-                      className="p-2 rounded-full theme-surface hover:scale-110 transition"
-                      style={{ color: 'var(--accent-primary)' }}
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    </button>
+                          album: trk.album || currentCollection.title,
+                          cover: trk.cover || currentCollection.cover,
+                          durationMs: trk.durationMs,
+                          url: trk.ytMatch?.url || '',
+                          videoId: trk.ytMatch?.videoId || '',
+                          ytTitle: trk.ytMatch?.title || ''
+                        }
+                      ],
+                      `${trk.artist} — ${trk.title}`
+                    )
+                  }
+                  title="Guardar esta canción en Mis Listas"
+                  className="p-2 rounded-full theme-surface opacity-75 hover:opacity-100 transition"
+                >
+                  <ListPlus className="w-3.5 h-3.5" />
+                </button>
 
+                {trk.ytMatch && (
+                  <>
                     <a
                       href={trk.ytMatch.url}
                       target="_blank"

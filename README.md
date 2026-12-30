@@ -1,6 +1,6 @@
-# SonarSync — Smart Audio Sourcing & JDownloader Sync PWA
+# SonarSync + CarAudio Fixer — Plataforma Musical, Reproductor Continuo, JDownloader Sync & Reparador MP3 USB
 
-Aplicación web progresiva (**PWA**) 100 % estática alojada en **GitHub Pages** y conectada a un **Cloudflare Worker** privado con cerradura (`SECRET_ACCESS_KEY`), rotación multi-clave de YouTube Data API v3, caché KV y despacho directo a **JDownloader 2**.
+Aplicación web progresiva (**PWA**) 100 % alojada en **GitHub Pages**, respaldada por un **Cloudflare Worker** privado con cerradura (`SECRET_ACCESS_KEY`) para el catálogo musical/YouTube y un motor **Web Worker 100 % local sin servidores** para diagnosticar y reparar archivos MP3 destinados a memorias USB de automóvil (**CarAudio Fixer** integrado).
 
 ---
 
@@ -8,43 +8,32 @@ Aplicación web progresiva (**PWA**) 100 % estática alojada en **GitHub Pages**
 
 ### A. Publicar o actualizar Frontend en GitHub Pages
 1. En tu repositorio de GitHub verifica en **Settings → Pages → Source** que esté seleccionado **GitHub Actions**.
-2. Pulsa `.` en tu repositorio para abrir **github.dev**.
-3. Descomprime `sonarsync_project_v1.6.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, etc.) a la raíz del explorador de `github.dev` reemplazando los existentes.
-4. Haz **Commit & Push** desde el icono de *Source Control*. En ~45 segundos la acción compilará y actualizará tu PWA.
+2. Abre **github.dev** pulsando `.` en tu repositorio.
+3. Descomprime `sonarsync_project_v1.7.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
+4. Haz **Commit & Push**. En ~45 segundos GitHub Actions publicará la nueva versión.
 
 ### B. Actualizar Backend en Cloudflare Worker
 1. Entra en `dash.cloudflare.com` → **Workers & Pages** → tu Worker → **Edit code**.
-2. Reemplaza todo el código por el de `worker/worker.js` de la v1.6 y pulsa **Deploy**.
-3. En **Settings → Variables and Secrets** configura:
-   - `SECRET_ACCESS_KEY` (`Secret`): Tu contraseña maestra.
-   - `ALLOWED_ORIGIN` (`Text`, opcional): `https://blete86.github.io`
-   - `YOUTUBE_API_KEY` (`Secret`, opcional): Admite **una o varias claves separadas por comas**, y además soporta secretos adicionales `YOUTUBE_API_KEY_2`, `YOUTUBE_API_KEY_3`... hasta `YOUTUBE_API_KEY_30`.
+2. Reemplaza el código completo por el contenido de `worker/worker.js` (v1.7) y pulsa **Deploy**.
 
 ---
 
-## Historial Autoincremental de Revisiones (Changelog)
+## Historial Autoincremental de Revisiones (Changelog Acumulativo)
 
-* **v1.0 — Lanzamiento Inicial:**
-  - Arquitectura híbrida PWA en GitHub Pages + Cloudflare Worker con cerradura `SECRET_ACCESS_KEY`.
-  - Autocompletado musical en vivo, extractor público de Spotify sin cuenta Premium, algoritmo *Smart Match* en cascada (`YouTube Data API v3` → `YouTubei` → `Piped`), caché KV, Mini-Player flotante, Historial y 3 métodos de exportación a JDownloader (`Click'n'Load 2`, `.crawljob`, `.rsdf` / Portapapeles).
-  - 3 temas iniciales: *Obsidian Cyber*, *Minimal Studio* y *Daylight Hi-Fi*.
-* **v1.1 — Corrección CI/CD GitHub Actions:**
-  - Eliminado `cache: 'npm'` en `.github/workflows/deploy.yml` para permitir despliegues directos desde `github.dev` sin `package-lock.json` previo, y actualizado el entorno de compilación a **Node.js 24**.
-* **v1.2 — Tipado Limpio en Worker y Respaldo de Discografía:**
-  - Corregido el aviso `ts(2554)` en `handleArtistDiscography(id, name)` añadiendo búsqueda de respaldo en iTunes por nombre de artista.
-* **v1.3 — Enlaces Regionales Spotify y Blindaje Anti-Rate-Limit:**
-  - Añadido soporte para URLs regionales `/intl-es/`, `/embed/` y URIs `spotify:` en `SearchBar.jsx` y `worker.js`.
-  - Incorporado `safeFetchJson` para evitar errores de parseo ante respuestas `"Rate limit"` en texto plano e integrado **MusicBrainz** como tercer catálogo abierto.
-* **v1.4 — Paginación Completa, Limpieza de Buscador y Persistencia Diaria:**
-  - Paginación completa de discografías en Deezer + iTunes sin corte en 35 álbumes.
-  - Limpieza integral de la pantalla activa al vaciar el texto del buscador.
-  - Persistencia diaria por fecha (`YYYY-MM-DD`) del contador `API` y `KV hits` en `localStorage` junto con etiqueta de clave utilizada.
-* **v1.5 — Enlaces de Artista Spotify y Base Multi-Bandeja:**
-  - Soporte en Worker y buscador para URLs directas de artista (`/intl-es/artist/...`).
-  - Restauración de los 3 temas clásicos de v1.3 y modal inicial de selección de bandeja.
-* **v1.6 (Actual) — Rediseño Arquitectónico Fluido, Multi-Bandeja Completa, Filtros de Discografía y Fix Nativo JDownloader:**
-  - **Selector de temas en desplegable animado (*Menu from Button*) + Interruptor elástico Oscuro/Claro:** Eliminados *Broadcast*, *Rail* y *Stage*. Creados desde cero 3 diseños nuevos con arquitecturas DOM, tipografías y fondos atmosféricos `.webp` propios sin recuadros IA (*Melodies Stream* con barra lateral izquierda y corazón líquido; *Nocturna Live Club* con cartelera escénica `Oswald` y setlist de vinilo; *Bepop Non-Stop* con barra flotante violeta, galería a sangre y botón-a-progreso), conservando además los 3 clásicos v1.3.
-  - **Reparación y ampliación de Múltiples Bandejas:** Arreglado el estado global en `AppContext.jsx`; ahora *Añadir a Bandeja...* auto-sincroniza enlaces si aún no se habían buscado, abre siempre el selector de bandeja con la **Predeterminada (`★`)** destacada, y permite crear, renombrar, eliminar y cambiar la bandeja predeterminada.
-  - **Filtros de Discografía y Portadas Grandes:** Galería visual de gran formato con retratos circulares grandes para artistas, carátulas `500x500`/`600x600` y pestañas deslizantes para filtrar entre **Todos**, **Álbumes**, **Singles**, **EPs** y **Recopilatorios**.
-  - **Solución definitiva al tipo "Otros" en contenedores JDownloader:** Eliminada la sobreescritura `filename=` sin extensión y `downloadFolder=` relativo en `.crawljob` (que borraba `.mp4`/`.m4a` en JDownloader) e implementado cifrado auténtico **AES-128-CFB8** en `.rsdf` compatible byte a byte con `RSDFDecrypter` de JDownloader 2.
-  - **Pool Unificado Multi-API YouTube (Cloudflare + Web):** Soporte para múltiples claves en `YOUTUBE_API_KEY` (por comas) y `YOUTUBE_API_KEY_2..30` en Cloudflare, combinadas y deduplicadas automáticamente con las claves locales del navegador e inventario visible en *Ajustes*.
+* **v1.7 (Actual) — Integración de CarAudio Fixer, Mis Listas con Cuadro de Mandos Continuo, 10 Fondos Atmosféricos y Pulido Integral UI:**
+  - **Nueva sección `CarAudio USB` (Integración completa de *CarAudio Fixer v1.1.0*):** Diagnóstico binario 100 % en navegador de falsos MP3 (`WAV/RIFF`, `AAC/M4A/MP4`, `OGG/Opus`, `FLAC`), VBR (`Xing`/`VBRI`), frecuencias distintas de `44.100 Hz`, etiquetas `ID3v2.4` o portadas gigantes; recodificación en segundo plano con Web Worker (`public/mp3-worker.js`) a **MP3 CBR (128 / 192 / 320 kbps · 44.1 kHz · ID3v2.3)**, limpieza de nombres FAT32 y descarga individual o en paquete `USB_Auto_MP3_Reparados.zip` nativo sin servidores, adaptándose dinámicamente a todos los temas y modos de SonarSync. Incluye `.nojekyll` y `404.html` para subrutas de GitHub Pages.
+  - **Nueva sección `Mis Listas` + Cuadro de Mandos de Reproducción siempre visible:** Creación y edición de listas personales con lista predeterminada (`★`), conservación permanente de las URLs de YouTube ya buscadas, botón en **Historial** y **Buscador** para enviar canciones/álbumes/playlists a *Mis Listas*, y barra inferior fija con *Anterior*, *Play/Pausa*, *Siguiente*, **Auto-Siguiente continuo** al terminar cada canción (mediante YouTube IFrame API), repetición de cola y ventana de vídeo desplegable.
+  - **10 Fondos Musicales Atmosféricos + Selector en Temas y Ajustes:** Añadidos 10 fondos `.webp` con desenfoque óptico y velo ahumado de estudio/directo (`01 Consola Analógica` a `10 Válvulas Analógicas` en `public/wallpapers/`) más la opción de mantener el fondo predeterminado del tema.
+  - **Artistas Spotify con pestaña `PlayList` por defecto y Ordenación de Discografía:** Al pegar un enlace de artista de Spotify (`/intl-es/artist/...`) o seleccionarlo, aparece primero y marcada por defecto la pestaña **`PlayList`** con su listado de canciones listo para reproducir o descargar (como en versiones iniciales), junto a *Todos, Álbumes, Singles, EPs, Recopilatorios* y un selector de ordenación por **Fecha** y **Nombre** (ascendente y descendente).
+  - **Playlists de +100 / +500 canciones con portada y cero textos "Importación por lotes":** Extracción ampliada con paginación en el Worker cuando Spotify lo permite y parser CSV RFC-4180 completo para Exportify (+500 temas) con campo opcional de URL de Spotify para conservar siempre su carátula oficial y etiqueta `Spotify Playlist`. Eliminado cualquier texto `"Importación por lotes"`.
+  - **Edición completa en Bandejas y Confirmación obligatoria al borrar/vaciar:** Edición en línea del nombre de la bandeja, del álbum/playlist y del artista/título de cada canción individual. Nuevo `ConfirmModal` obligatorio antes de vaciar o eliminar cualquier elemento en toda la app.
+  - **Correcciones visuales y de navegación:** Eliminados los desbordamientos y recortes del menú lateral en *Melodies Stream* (menú abre hacia arriba y alineado a la izquierda, interruptor Sol/Luna contenido dentro del borde, y panel inferior `API Hoy / JDownloader ON` anclado siempre visible con `h-[calc(100vh-4.75rem)] sticky` aunque haya cientos de canciones). Corregido el destello blanco previo al rosa al pulsar el buscador, limpiada automáticamente la vista al cambiar de sección o volver al inicio, y renombradas con claridad las acciones del Historial (*Escuchar*, *A Mis Listas*, *A Bandeja*, *Ver en Buscador*).
+* **v1.6 — Rediseño Arquitectónico Fluido, Multi-Bandeja, Filtros de Discografía y Fix Nativo JDownloader:**
+  - Selector desplegable con los 3 diseños fluidos (*Melodies Stream*, *Nocturna Live Club*, *Bepop Non-Stop*) + 3 clásicos v1.3 y modo Oscuro/Claro elástico.
+  - Multi-bandeja con predeterminada, portadas en alta resolución, arreglo del tipo `"Otros"` en `.crawljob`/`.rsdf` (AES-128-CFB8) y pool unificado de claves YouTube en Cloudflare + Web.
+* **v1.5 — Soporte inicial de URLs de Artista Spotify y Base Multi-Bandeja.**
+* **v1.4 — Paginación de Discografías, Limpieza al Borrar Buscador y Persistencia Diaria de Cuota API.**
+* **v1.3 — Enlaces Regionales `/intl-es/` de Spotify, `safeFetchJson` contra Rate-Limit y Respaldo MusicBrainz.**
+* **v1.2 — Corrección `ts(2554)` en Worker y Respaldo iTunes por Artista.**
+* **v1.1 — Ajuste de GitHub Actions (`deploy.yml`) sin `package-lock.json` sobre Node.js 24.**
+* **v1.0 — Lanzamiento Inicial de SonarSync PWA + Cloudflare Worker.**

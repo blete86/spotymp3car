@@ -10,7 +10,10 @@ import {
   Star,
   FolderPlus,
   Edit3,
-  HelpCircle
+  Check,
+  X,
+  HelpCircle,
+  Play
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -30,12 +33,16 @@ export default function CrateTray({ onBackToSearch }) {
     crateState,
     createCrate,
     renameCrate,
+    renamePackageInCrate,
+    renameTrackInCrate,
     deleteCrate,
     setDefaultCrate,
     setActiveViewCrateId,
     removePackageFromCrate,
     clearCrate,
     updateHistoryStatus,
+    askConfirm,
+    playSingleTrack,
     showToast
   } = useApp();
 
@@ -44,6 +51,15 @@ export default function CrateTray({ onBackToSearch }) {
   const [newCrateName, setNewCrateName] = useState('');
   const [showNewInput, setShowNewInput] = useState(false);
   const [showJdHelp, setShowJdHelp] = useState(false);
+
+  // Inline editing states
+  const [editingCrate, setEditingCrate] = useState(false);
+  const [crateTitleDraft, setCrateTitleDraft] = useState('');
+  const [editingPkgId, setEditingPkgId] = useState(null);
+  const [pkgTitleDraft, setPkgTitleDraft] = useState('');
+  const [editingTrackKey, setEditingTrackKey] = useState(null); // `${pkgId}:${idx}`
+  const [trackArtistDraft, setTrackArtistDraft] = useState('');
+  const [trackTitleDraft, setTrackTitleDraft] = useState('');
 
   const totalTracks = crate.reduce((sum, p) => sum + (p.tracks?.length || 0), 0);
   const isDefault = activeCrateObj?.id === crateState.defaultCrateId;
@@ -79,7 +95,7 @@ export default function CrateTray({ onBackToSearch }) {
         });
         triggerDownload(content, `${cleanCrateFile}.crawljob`);
         markCrateAsSent();
-        showToast(`Descargado ${cleanCrateFile}.crawljob (formatos mp4/m4a nativos)`, 'success');
+        showToast(`Descargado ${cleanCrateFile}.crawljob`, 'success');
       } else if (format === 'rsdf') {
         const allUrls = crate.flatMap((p) => p.tracks.map((t) => t.url));
         const rsdf = generateRSDFContent(allUrls);
@@ -113,16 +129,13 @@ export default function CrateTray({ onBackToSearch }) {
     setShowNewInput(false);
   };
 
-  const handlePromptRename = () => {
-    const next = window.prompt('Nuevo nombre para esta bandeja:', activeCrateObj?.name || '');
-    if (next && next.trim()) renameCrate(activeCrateObj.id, next.trim());
-  };
-
   return (
     <div className="space-y-6 animate-reveal">
       {/* MULTI-CRATE SELECTOR TABS */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b"
-           style={{ borderColor: 'var(--border-color)' }}>
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b"
+        style={{ borderColor: 'var(--border-color)' }}
+      >
         <div className="flex flex-wrap items-center gap-2">
           {crateState.crates.map((c) => {
             const active = c.id === activeCrateObj?.id;
@@ -132,7 +145,10 @@ export default function CrateTray({ onBackToSearch }) {
               <button
                 key={c.id}
                 type="button"
-                onClick={() => setActiveViewCrateId(c.id)}
+                onClick={() => {
+                  setActiveViewCrateId(c.id);
+                  setEditingCrate(false);
+                }}
                 className={`px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
                   active ? 'theme-btn-primary animate-elastic shadow-md' : 'theme-surface opacity-75 hover:opacity-100'
                 }`}
@@ -179,7 +195,7 @@ export default function CrateTray({ onBackToSearch }) {
           )}
         </div>
 
-        {/* Active Crate Management Actions */}
+        {/* Active Crate Actions (With Confirmation on Delete!) */}
         <div className="flex items-center gap-2">
           {!isDefault ? (
             <button
@@ -201,17 +217,28 @@ export default function CrateTray({ onBackToSearch }) {
 
           <button
             type="button"
-            onClick={handlePromptRename}
-            title="Renombrar bandeja"
-            className="p-2 rounded-full theme-surface opacity-75 hover:opacity-100"
+            onClick={() => {
+              setCrateTitleDraft(activeCrateObj?.name || '');
+              setEditingCrate(true);
+            }}
+            title="Editar nombre de esta bandeja"
+            className="px-3 py-1.5 rounded-full text-xs font-semibold theme-surface flex items-center gap-1.5 opacity-85 hover:opacity-100"
           >
             <Edit3 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Renombrar</span>
           </button>
 
           {crateState.crates.length > 1 && (
             <button
               type="button"
-              onClick={() => deleteCrate(activeCrateObj.id)}
+              onClick={() =>
+                askConfirm({
+                  title: 'Eliminar bandeja completa',
+                  message: `¿Seguro que quieres eliminar la bandeja "${activeCrateObj.name}" y todos los paquetes guardados dentro de ella?`,
+                  confirmLabel: 'Eliminar bandeja',
+                  onConfirm: () => deleteCrate(activeCrateObj.id)
+                })
+              }
               title="Eliminar esta bandeja"
               className="p-2 rounded-full bg-red-500/10 text-red-400 hover:bg-red-500/20"
             >
@@ -221,15 +248,44 @@ export default function CrateTray({ onBackToSearch }) {
         </div>
       </div>
 
-      {/* ACTIVE CRATE HEADER & EXPORT CONTROLS */}
+      {/* ACTIVE CRATE HEADER + INLINE RENAME */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-extrabold flex items-center gap-2.5">
-            <PackageCheck className="w-6 h-6" style={{ color: 'var(--accent-primary)' }} />
-            <span>{activeCrateObj?.name}</span>
-          </h2>
+          {editingCrate ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                renameCrate(activeCrateObj.id, crateTitleDraft);
+                setEditingCrate(false);
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                type="text"
+                autoFocus
+                value={crateTitleDraft}
+                onChange={(e) => setCrateTitleDraft(e.target.value)}
+                className="px-3.5 py-2 rounded-xl text-base font-extrabold theme-surface focus:outline-none"
+              />
+              <button type="submit" className="theme-btn-primary p-2 rounded-xl">
+                <Check className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingCrate(false)}
+                className="p-2 rounded-xl theme-surface"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </form>
+          ) : (
+            <h2 className="text-2xl font-extrabold flex items-center gap-2.5">
+              <PackageCheck className="w-6 h-6" style={{ color: 'var(--accent-primary)' }} />
+              <span>{activeCrateObj?.name}</span>
+            </h2>
+          )}
           <p className="text-xs opacity-70 mt-1">
-            {crate.length} álbumes/paquetes en esta bandeja • {totalTracks} pistas listas para JDownloader
+            {crate.length} álbumes/playlists • {totalTracks} canciones (puedes editar el nombre de cualquier álbum, playlist o canción con el icono del lápiz)
           </p>
         </div>
 
@@ -278,7 +334,14 @@ export default function CrateTray({ onBackToSearch }) {
 
             <button
               type="button"
-              onClick={() => clearCrate(activeCrateObj.id)}
+              onClick={() =>
+                askConfirm({
+                  title: 'Vaciar bandeja',
+                  message: `¿Quieres vaciar todas las canciones y discos de la bandeja "${activeCrateObj.name}"?`,
+                  confirmLabel: 'Sí, vaciar bandeja',
+                  onConfirm: () => clearCrate(activeCrateObj.id)
+                })
+              }
               className="px-3.5 py-2.5 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20 flex items-center gap-1.5"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -288,7 +351,7 @@ export default function CrateTray({ onBackToSearch }) {
         )}
       </div>
 
-      {/* Collapsible JDownloader Audio/Video Recognition Tip */}
+      {/* JDownloader Tip */}
       <div>
         <button
           type="button"
@@ -299,27 +362,24 @@ export default function CrateTray({ onBackToSearch }) {
           <HelpCircle className="w-4 h-4" />
           <span>
             {showJdHelp
-              ? 'Ocultar guía de formatos Audio/Vídeo y contenedores en JDownloader 2'
-              : '¿Cómo elegir Solo Audio (MP3/M4A) o abrir contenedores .crawljob / .rsdf en JDownloader 2?'}
+              ? 'Ocultar guía JDownloader 2'
+              : '¿Cómo elegir Solo Audio (MP3/M4A) o cargar .crawljob / .rsdf en JDownloader 2?'}
           </span>
         </button>
 
         {showJdHelp && (
           <div className="mt-2.5 p-4 rounded-2xl theme-surface text-xs space-y-2 leading-relaxed animate-reveal">
             <p>
-              <strong>1. Reconocimiento nativo MP4 / M4A / MP3 (Corregido):</strong> Los contenedores <code className="font-mono">.crawljob</code> y <code className="font-mono">.rsdf</code> ahora conservan la detección nativa del plugin de YouTube sin sobreescribir la extensión, por lo que JDownloader ya no los marca como <em>&quot;Otros&quot;</em>.
+              <strong>1. Nombres personalizados de carpetas:</strong> Si editas aquí el nombre de un álbum o playlist, JDownloader creará la carpeta exactamente con tu nuevo nombre personalizado.
             </p>
             <p>
-              <strong>2. Cómo cargar cada contenedor:</strong> Los archivos <code className="font-mono">.rsdf</code> se abren con doble clic o desde <em>JDownloader → Archivo → Cargar contenedor de enlaces</em>. Los archivos <code className="font-mono">.crawljob</code> se copian dentro de la subcarpeta <code className="font-mono">folderwatch</code> de JDownloader (con la extensión <em>FolderWatch</em> activa).
-            </p>
-            <p>
-              <strong>3. Para que JDownloader baje SOLO MÚSICA (sin vídeo ni miniaturas):</strong> En JDownloader 2 entra en <em>Ajustes → Plugins → busca &quot;youtube.com&quot;</em> y desmarca las casillas de <em>Vídeo / Imagen / Subtítulos</em> dejando solo <em>Audio (M4A / AAC / MP3)</em>.
+              <strong>2. Solo Música en JDownloader:</strong> En <em>JDownloader 2 → Ajustes → Plugins → youtube.com</em> deja marcada únicamente la casilla de <em>Audio (M4A / MP3)</em>.
             </p>
           </div>
         )}
       </div>
 
-      {/* PACKAGES GRID WITH LARGE COVERS */}
+      {/* PACKAGES GRID WITH INLINE EDIT FOR ALBUMS/PLAYLISTS AND EVERY SONG */}
       {!crate.length ? (
         <div className="py-16 text-center space-y-4">
           <div className="w-20 h-20 rounded-full mx-auto flex items-center justify-center theme-surface">
@@ -327,7 +387,7 @@ export default function CrateTray({ onBackToSearch }) {
           </div>
           <h3 className="text-lg font-bold">La bandeja &quot;{activeCrateObj?.name}&quot; está vacía</h3>
           <p className="text-xs opacity-70 max-w-md mx-auto">
-            Busca cualquier álbum, canción o discografía y pulsa &quot;Añadir a Bandeja...&quot; para organizarlo aquí.
+            Busca cualquier álbum, canción o playlist y pulsa &quot;A Bandeja JD...&quot; para organizarlo aquí.
           </p>
           <button
             type="button"
@@ -339,60 +399,197 @@ export default function CrateTray({ onBackToSearch }) {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {crate.map((pkg) => (
-            <div key={pkg.id} className="p-5 rounded-3xl theme-surface space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-4 min-w-0">
-                  {pkg.cover ? (
-                    <img
-                      src={pkg.cover}
-                      alt={pkg.packageName}
-                      className="w-20 h-20 rounded-2xl object-cover shrink-0 shadow-lg"
-                    />
-                  ) : (
-                    <div className="w-20 h-20 rounded-2xl theme-elevated flex items-center justify-center shrink-0">
-                      <Disc className="w-8 h-8 opacity-50" />
+          {crate.map((pkg) => {
+            const isEditingPkg = editingPkgId === pkg.id;
+            return (
+              <div key={pkg.id} className="p-5 rounded-3xl theme-surface space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-4 min-w-0 flex-1">
+                    {pkg.cover ? (
+                      <img
+                        src={pkg.cover}
+                        alt={pkg.packageName}
+                        className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl object-cover shrink-0 shadow-lg"
+                      />
+                    ) : (
+                      <div className="w-18 h-18 rounded-2xl theme-elevated flex items-center justify-center shrink-0">
+                        <Disc className="w-8 h-8 opacity-50" />
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      {isEditingPkg ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            renamePackageInCrate(activeCrateObj.id, pkg.id, pkgTitleDraft);
+                            setEditingPkgId(null);
+                          }}
+                          className="flex items-center gap-1.5"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            value={pkgTitleDraft}
+                            onChange={(e) => setPkgTitleDraft(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-xl text-xs font-bold theme-elevated focus:outline-none"
+                          />
+                          <button type="submit" className="theme-btn-primary p-1.5 rounded-lg shrink-0">
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingPkgId(null)}
+                            className="p-1.5 rounded-lg theme-elevated shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <h3 className="font-extrabold text-sm sm:text-base truncate">
+                            {pkg.packageName}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPkgTitleDraft(pkg.packageName);
+                              setEditingPkgId(pkg.id);
+                            }}
+                            title="Editar nombre del álbum o playlist"
+                            className="p-1.5 rounded-lg hover:bg-white/10 opacity-65 hover:opacity-100 shrink-0"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                      <p className="text-xs opacity-70 mt-0.5">{pkg.tracks.length} pistas listas</p>
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <h3 className="font-extrabold text-base truncate">{pkg.packageName}</h3>
-                    <p className="text-xs opacity-70 mt-0.5">{pkg.tracks.length} pistas listas</p>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      askConfirm({
+                        title: 'Quitar paquete de la bandeja',
+                        message: `¿Seguro que deseas quitar "${pkg.packageName}" de la bandeja "${activeCrateObj.name}"?`,
+                        confirmLabel: 'Quitar paquete',
+                        onConfirm: () => removePackageFromCrate(pkg.id, activeCrateObj.id)
+                      })
+                    }
+                    className="p-2.5 rounded-full bg-red-500/10 text-red-400 hover:bg-red-500/20 shrink-0"
+                    title="Quitar álbum/playlist de esta bandeja"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => removePackageFromCrate(pkg.id, activeCrateObj.id)}
-                  className="p-2.5 rounded-full bg-red-500/10 text-red-400 hover:bg-red-500/20 shrink-0"
-                  title="Quitar álbum de esta bandeja"
+                {/* Track list with inline song title/artist editing */}
+                <div
+                  className="max-h-56 overflow-y-auto space-y-1.5 pr-1 border-t pt-3"
+                  style={{ borderColor: 'var(--border-color)' }}
                 >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
+                  {pkg.tracks.map((t, idx) => {
+                    const tKey = `${pkg.id}:${idx}`;
+                    const isEditingTrk = editingTrackKey === tKey;
+                    return (
+                      <div key={tKey} className="text-xs py-1">
+                        {isEditingTrk ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              renameTrackInCrate(
+                                activeCrateObj.id,
+                                pkg.id,
+                                idx,
+                                trackArtistDraft,
+                                trackTitleDraft
+                              );
+                              setEditingTrackKey(null);
+                            }}
+                            className="flex flex-wrap sm:flex-nowrap items-center gap-1.5"
+                          >
+                            <input
+                              type="text"
+                              placeholder="Artista"
+                              value={trackArtistDraft}
+                              onChange={(e) => setTrackArtistDraft(e.target.value)}
+                              className="w-28 px-2 py-1 rounded-lg theme-elevated focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              autoFocus
+                              placeholder="Título de canción"
+                              value={trackTitleDraft}
+                              onChange={(e) => setTrackTitleDraft(e.target.value)}
+                              className="flex-1 min-w-[120px] px-2 py-1 rounded-lg theme-elevated focus:outline-none"
+                            />
+                            <button type="submit" className="theme-btn-primary p-1 rounded-lg">
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingTrackKey(null)}
+                              className="p-1 rounded-lg theme-elevated"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </form>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 group">
+                            <span className="truncate pr-1 flex-1">
+                              <span className="font-mono opacity-50 mr-2">
+                                {String(t.trackNumber || idx + 1).padStart(2, '0')}
+                              </span>
+                              {t.artist ? `${t.artist} — ` : ''}
+                              <span className="font-medium">{t.title}</span>
+                            </span>
 
-              <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1 border-t pt-3"
-                   style={{ borderColor: 'var(--border-color)' }}>
-                {pkg.tracks.map((t, idx) => (
-                  <div key={`${pkg.id}-${idx}`} className="flex items-center justify-between text-xs py-1">
-                    <span className="truncate pr-2">
-                      <span className="font-mono opacity-50 mr-2">
-                        {String(t.trackNumber || idx + 1).padStart(2, '0')}
-                      </span>
-                      {t.artist} — {t.title}
-                    </span>
-                    <a
-                      href={t.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="opacity-60 hover:opacity-100 shrink-0"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                ))}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  playSingleTrack({
+                                    ...t,
+                                    cover: pkg.cover
+                                  })
+                                }
+                                title="Escuchar canción"
+                                className="opacity-65 hover:opacity-100 p-1"
+                                style={{ color: 'var(--accent-primary)' }}
+                              >
+                                <Play className="w-3 h-3 fill-current" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTrackArtistDraft(t.artist || '');
+                                  setTrackTitleDraft(t.title || '');
+                                  setEditingTrackKey(tKey);
+                                }}
+                                title="Editar nombre de canción"
+                                className="opacity-55 hover:opacity-100 p-1"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                              </button>
+                              <a
+                                href={t.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="opacity-55 hover:opacity-100 p-1"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

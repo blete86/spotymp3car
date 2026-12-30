@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { getThemeMeta } from './utils/themes';
 import LockScreen from './components/LockScreen';
@@ -6,17 +6,33 @@ import Header from './components/Header';
 import SidebarNav from './components/SidebarNav';
 import SearchBar from './components/SearchBar';
 import TrackList from './components/TrackList';
+import MyListsPanel from './components/MyListsPanel';
 import CrateTray from './components/CrateTray';
+import CarAudioFixerPanel from './components/CarAudioFixerPanel';
 import HistoryPanel from './components/HistoryPanel';
 import SettingsPanel from './components/SettingsPanel';
 import MiniPlayer from './components/MiniPlayer';
 import CrateChoiceModal from './components/CrateChoiceModal';
+import MyListChoiceModal from './components/MyListChoiceModal';
+import ConfirmModal from './components/ConfirmModal';
 import ThemeDropdown from './components/ThemeDropdown';
 import { Loader2, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 function MainShell() {
-  const { theme, isUnlocked, authChecking, toast } = useApp();
+  const { theme, isUnlocked, authChecking, resetWorkspace, toast } = useApp();
   const [activeTab, setActiveTab] = useState('workspace');
+
+  // Navigating via menu or logo resets any open album/artist in Search so returning to Inicio is always clean!
+  const handleNavigate = useCallback(
+    (nextTab, preserveWorkspace = false) => {
+      if (!preserveWorkspace) {
+        resetWorkspace();
+      }
+      setActiveTab(nextTab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [resetWorkspace]
+  );
 
   if (authChecking) {
     return (
@@ -41,23 +57,26 @@ function MainShell() {
           <TrackList />
         </>
       )}
-      {activeTab === 'crate' && (
-        <CrateTray onBackToSearch={() => setActiveTab('workspace')} />
+      {activeTab === 'mylists' && (
+        <MyListsPanel onBackToSearch={() => handleNavigate('workspace')} />
       )}
+      {activeTab === 'crate' && (
+        <CrateTray onBackToSearch={() => handleNavigate('workspace')} />
+      )}
+      {activeTab === 'caraudio' && <CarAudioFixerPanel />}
       {activeTab === 'history' && (
-        <HistoryPanel onOpenWorkspace={() => setActiveTab('workspace')} />
+        <HistoryPanel onLoadIntoWorkspace={() => handleNavigate('workspace', true)} />
       )}
       {activeTab === 'settings' && <SettingsPanel />}
     </>
   );
 
   return (
-    <div className={`min-h-screen ${isSidebarLayout ? 'flex flex-col lg:flex-row' : 'flex flex-col pb-20'}`}>
+    <div className={`min-h-screen ${isSidebarLayout ? 'flex flex-col lg:flex-row pb-20' : 'flex flex-col pb-24'}`}>
       {isSidebarLayout ? (
         <>
-          <SidebarNav activeTab={activeTab} setActiveTab={setActiveTab} />
-          <div className="flex-1 min-w-0 pb-24">
-            {/* Mobile top theme switcher bar when sidebar collapses */}
+          <SidebarNav activeTab={activeTab} onNavigate={handleNavigate} />
+          <div className="flex-1 min-w-0 pb-12">
             <div className="lg:hidden flex justify-end px-4 pt-3">
               <ThemeDropdown compact />
             </div>
@@ -68,19 +87,24 @@ function MainShell() {
         </>
       ) : (
         <>
-          <Header activeTab={activeTab} setActiveTab={setActiveTab} />
+          <Header activeTab={activeTab} onNavigate={handleNavigate} />
           <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 space-y-8 flex-1">
             {renderContent()}
           </main>
         </>
       )}
 
+      {/* Always-Visible Global Playback Control Deck */}
       <MiniPlayer />
+
+      {/* Modals */}
       <CrateChoiceModal />
+      <MyListChoiceModal />
+      <ConfirmModal />
 
       {toast && (
         <div
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full shadow-2xl flex items-center gap-2.5 text-xs font-bold border backdrop-blur-xl animate-elastic"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full shadow-2xl flex items-center gap-2.5 text-xs font-bold border backdrop-blur-xl animate-elastic"
           style={{
             backgroundColor: 'var(--bg-dropdown)',
             borderColor: 'var(--accent-primary)'

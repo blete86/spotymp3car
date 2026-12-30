@@ -1,11 +1,14 @@
-const CACHE_NAME = 'sonarsync-v1';
+const CACHE_NAME = 'sonarsync-v1.7';
 const ASSETS = [
   './',
   './index.html',
+  './404.html',
   './logo-icon.svg',
   './icon-192.png',
   './icon-512.png',
-  './manifest.json'
+  './manifest.json',
+  './mp3-worker.js',
+  'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js'
 ];
 
 self.addEventListener('install', (event) => {
@@ -27,8 +30,12 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  // Do not cache API calls or localhost JDownloader checks
-  if (url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.pathname.includes('/api/')) {
+  if (
+    url.hostname === '127.0.0.1' ||
+    url.hostname === 'localhost' ||
+    url.pathname.includes('/api/') ||
+    url.hostname.includes('youtube.com')
+  ) {
     return;
   }
   event.respondWith(

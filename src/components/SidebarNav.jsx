@@ -2,6 +2,8 @@ import React from 'react';
 import {
   Disc3,
   PackageCheck,
+  ListMusic,
+  CarFront,
   History,
   Settings,
   Lock,
@@ -11,7 +13,7 @@ import {
 import { useApp } from '../context/AppContext';
 import ThemeDropdown from './ThemeDropdown';
 
-export default function SidebarNav({ activeTab, setActiveTab }) {
+export default function SidebarNav({ activeTab, onNavigate }) {
   const {
     jdOnline,
     refreshJDStatus,
@@ -19,8 +21,11 @@ export default function SidebarNav({ activeTab, setActiveTab }) {
     estimatedDailyQuota,
     totalConfiguredKeys,
     totalAllCratesTracks,
+    totalAllMyListsTracks,
     crateState,
     setActiveViewCrateId,
+    myListsState,
+    setActiveMyListId,
     history,
     lockApp
   } = useApp();
@@ -29,29 +34,36 @@ export default function SidebarNav({ activeTab, setActiveTab }) {
 
   const navItems = [
     { id: 'workspace', label: 'Descubrir & CDs', Icon: Disc3, badge: 0 },
-    { id: 'crate', label: 'Mis Bandejas JD', Icon: PackageCheck, badge: totalAllCratesTracks },
+    { id: 'mylists', label: 'Mis Listas', Icon: ListMusic, badge: totalAllMyListsTracks },
+    { id: 'crate', label: 'Bandejas JD', Icon: PackageCheck, badge: totalAllCratesTracks },
+    { id: 'caraudio', label: 'CarAudio USB', Icon: CarFront, badge: 0 },
     { id: 'history', label: 'Historial', Icon: History, badge: pendingHistory },
     { id: 'settings', label: 'Ajustes & APIs', Icon: Settings, badge: 0 }
   ];
 
   return (
     <aside
-      className="w-full lg:w-64 lg:min-h-screen lg:sticky lg:top-0 shrink-0 flex flex-col justify-between p-5 border-b lg:border-b-0 lg:border-r z-30"
-      style={{ borderColor: 'var(--border-color)', backgroundColor: 'color-mix(in srgb, var(--bg-primary) 82%, transparent)' }}
+      className="w-full lg:w-64 lg:h-[calc(100vh-4.75rem)] lg:sticky lg:top-0 shrink-0 flex flex-col justify-between p-4 border-b lg:border-b-0 lg:border-r z-30"
+      style={{
+        borderColor: 'var(--border-color)',
+        backgroundColor: 'color-mix(in srgb, var(--bg-primary) 86%, transparent)',
+        backdropFilter: 'blur(16px)'
+      }}
     >
-      <div className="space-y-7">
+      {/* Top Scrollable Navigation & Quick Lists */}
+      <div className="flex flex-col min-h-0 flex-1 overflow-y-auto pr-0.5 space-y-5">
         {/* Brand */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between shrink-0">
           <div
-            className="flex items-center gap-3 cursor-pointer"
-            onClick={() => setActiveTab('workspace')}
+            className="flex items-center gap-2.5 cursor-pointer"
+            onClick={() => onNavigate('workspace')}
           >
-            <img src="./logo-icon.svg" alt="SonarSync" className="w-10 h-10" />
-            <div>
-              <span className="font-extrabold text-xl tracking-tight">
+            <img src="./logo-icon.svg" alt="SonarSync" className="w-9 h-9 shrink-0" />
+            <div className="min-w-0">
+              <span className="font-extrabold text-lg tracking-tight block leading-none">
                 Sonar<span style={{ color: 'var(--accent-primary)' }}>Sync</span>
               </span>
-              <span className="block text-[10px] font-mono opacity-55">STREAM STUDIO v1.6</span>
+              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v1.7</span>
             </div>
           </div>
 
@@ -64,26 +76,26 @@ export default function SidebarNav({ activeTab, setActiveTab }) {
           </button>
         </div>
 
-        {/* Vertical Sliding Menu */}
-        <nav className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+        {/* Navigation Menu */}
+        <nav className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0 shrink-0">
           {navItems.map(({ id, label, Icon, badge }) => {
             const active = activeTab === id;
             return (
               <button
                 key={id}
-                onClick={() => setActiveTab(id)}
-                className={`px-4 py-3 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-all shrink-0 ${
+                onClick={() => onNavigate(id)}
+                className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-all shrink-0 ${
                   active
-                    ? 'theme-btn-primary shadow-lg'
-                    : 'opacity-70 hover:opacity-100 hover:bg-white/5'
+                    ? 'theme-btn-primary shadow-md'
+                    : 'opacity-75 hover:opacity-100 hover:bg-white/5'
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <Icon className="w-4 h-4" />
-                  <span>{label}</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{label}</span>
                 </div>
                 {badge > 0 && (
-                  <span className="px-2 py-0.5 text-[10px] font-mono rounded-full bg-black/25">
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-black/25 shrink-0">
                     {badge}
                   </span>
                 )}
@@ -92,67 +104,96 @@ export default function SidebarNav({ activeTab, setActiveTab }) {
           })}
         </nav>
 
-        {/* Quick Crates Shortcut List (like Spotify/Melodies playlists sidebar!) */}
-        <div className="hidden lg:block space-y-2 pt-2">
-          <div className="px-2 text-[10px] font-mono uppercase tracking-widest opacity-50">
-            Tus Bandejas ({crateState.crates.length})
-          </div>
-          <div className="space-y-1 max-h-44 overflow-y-auto pr-1">
-            {crateState.crates.map((c) => {
-              const count = c.packages.reduce((s, p) => s + (p.tracks?.length || 0), 0);
-              const isDef = c.id === crateState.defaultCrateId;
-              return (
+        {/* Quick Shortcuts: Mis Listas + Bandejas */}
+        <div className="hidden lg:block space-y-3 pt-1">
+          <div>
+            <div className="px-2 text-[10px] font-mono uppercase tracking-widest opacity-50 mb-1">
+              Mis Listas ({myListsState.lists.length})
+            </div>
+            <div className="space-y-0.5">
+              {myListsState.lists.slice(0, 4).map((l) => (
                 <button
-                  key={c.id}
+                  key={l.id}
                   onClick={() => {
-                    setActiveViewCrateId(c.id);
-                    setActiveTab('crate');
+                    setActiveMyListId(l.id);
+                    onNavigate('mylists');
                   }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs opacity-80 hover:opacity-100 hover:bg-white/5 transition text-left"
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs opacity-75 hover:opacity-100 hover:bg-white/5 transition text-left"
                 >
-                  <span className="truncate font-medium">
-                    {isDef ? '★ ' : '• '}
-                    {c.name}
+                  <span className="truncate">
+                    {l.id === myListsState.defaultListId ? '♫ ' : '• '}
+                    {l.name}
                   </span>
-                  <span className="text-[10px] font-mono opacity-60">{count}</span>
+                  <span className="text-[10px] font-mono opacity-55 shrink-0 ml-1">
+                    {l.tracks.length}
+                  </span>
                 </button>
-              );
-            })}
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="px-2 text-[10px] font-mono uppercase tracking-widest opacity-50 mb-1">
+              Bandejas JD ({crateState.crates.length})
+            </div>
+            <div className="space-y-0.5">
+              {crateState.crates.slice(0, 4).map((c) => {
+                const count = c.packages.reduce((s, p) => s + (p.tracks?.length || 0), 0);
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => {
+                      setActiveViewCrateId(c.id);
+                      onNavigate('crate');
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs opacity-75 hover:opacity-100 hover:bg-white/5 transition text-left"
+                  >
+                    <span className="truncate">
+                      {c.id === crateState.defaultCrateId ? '★ ' : '• '}
+                      {c.name}
+                    </span>
+                    <span className="text-[10px] font-mono opacity-55 shrink-0 ml-1">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Bottom Telemetry + Theme Dropdown */}
-      <div className="hidden lg:flex flex-col gap-3 pt-6">
-        <ThemeDropdown compact />
+      {/* PINNED ALWAYS-VISIBLE BOTTOM TELEMETRY + THEME DROPDOWN */}
+      <div className="hidden lg:flex flex-col gap-2.5 pt-3 border-t shrink-0" style={{ borderColor: 'var(--border-color)' }}>
+        <ThemeDropdown sidebarMode />
 
-        <div className="p-3.5 rounded-2xl theme-surface space-y-2 text-[11px] font-mono">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 opacity-75">
-              <Cpu className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+        <div className="p-3 rounded-2xl theme-surface space-y-1.5 text-[11px] font-mono">
+          <div className="flex items-center justify-between gap-1">
+            <span className="flex items-center gap-1.5 opacity-75 truncate">
+              <Cpu className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
               API Hoy
             </span>
-            <span>
+            <span className="shrink-0">
               {quotaStats.apiCallsToday} / {totalConfiguredKeys > 0 ? `~${estimatedDailyQuota}` : 'Auto'}
             </span>
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-1">
             <span className="opacity-70">Clave activa</span>
-            <span style={{ color: 'var(--accent-secondary)' }}>{quotaStats.activeKeyLabel}</span>
+            <span className="truncate" style={{ color: 'var(--accent-secondary)' }}>
+              {quotaStats.activeKeyLabel}
+            </span>
           </div>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-1">
             <span className="flex items-center gap-1.5 opacity-75">
-              <Radio className="w-3.5 h-3.5 text-sky-400" />
+              <Radio className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               Caché KV
             </span>
             <span>{quotaStats.cacheHits} hits</span>
           </div>
-          <div className="flex items-center justify-between pt-1 border-t border-white/10">
+          <div className="flex items-center justify-between pt-1.5 border-t border-white/10">
             <button onClick={refreshJDStatus} className="flex items-center gap-1.5 hover:opacity-100">
               <span className={`w-2 h-2 rounded-full ${jdOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
               <span>JDownloader {jdOnline ? 'ON' : 'OFF'}</span>
             </button>
-            <button onClick={lockApp} title="Bloquear" className="opacity-65 hover:opacity-100">
+            <button onClick={lockApp} title="Bloquear aplicación" className="opacity-65 hover:opacity-100">
               <Lock className="w-3.5 h-3.5" />
             </button>
           </div>

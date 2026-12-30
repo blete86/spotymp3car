@@ -10,12 +10,15 @@ import {
   X,
   Film,
   Volume2,
-  Play
+  Play,
+  ArrowUpDown,
+  ListMusic
 } from 'lucide-react';
 import { useApp, isNoisyBonusTrack } from '../context/AppContext';
 import { getThemeMeta } from '../utils/themes';
 
 const RECORD_FILTERS = [
+  { id: 'playlist', label: 'PlayList' },
   { id: 'all', label: 'Todos' },
   { id: 'album', label: 'Álbumes' },
   { id: 'single', label: 'Singles' },
@@ -23,14 +26,84 @@ const RECORD_FILTERS = [
   { id: 'compile', label: 'Recopilatorios / Otros' }
 ];
 
+const SORT_OPTIONS = [
+  { id: 'date-desc', label: 'Fecha (Más recientes)' },
+  { id: 'date-asc', label: 'Fecha (Más antiguos)' },
+  { id: 'name-asc', label: 'Nombre (A → Z)' },
+  { id: 'name-desc', label: 'Nombre (Z → A)' }
+];
+
+// Robust RFC-4180 CSV parser supporting multiline quotes, Exportify headers, durations & Spotify URIs
+function parseExportifyCsv(rawText) {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return null;
+
+  const splitCsvLine = (line) => {
+    const out = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if ((ch === ',' || ch === ';') && !inQuotes) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  };
+
+  const headers = splitCsvLine(lines[0]).map((h) => h.replace(/^\uFEFF/, '').toLowerCase());
+  const tIdx = headers.findIndex((h) => h.includes('track name') || h === 'title' || h === 'cancion' || h === 'nombre');
+  const aIdx = headers.findIndex((h) => h.includes('artist name') || h === 'artist' || h === 'artista');
+  if (tIdx === -1 || aIdx === -1) return null;
+
+  const alIdx = headers.findIndex((h) => h.includes('album name') || h === 'album');
+  const dIdx = headers.findIndex((h) => h.includes('duration'));
+  const imgIdx = headers.findIndex((h) => h.includes('image') || h.includes('cover'));
+
+  const tracks = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = splitCsvLine(lines[i]);
+    const title = cols[tIdx];
+    if (!title) continue;
+    tracks.push({
+      id: `csv-${Date.now()}-${i}`,
+      trackNumber: tracks.length + 1,
+      title,
+      artist: (cols[aIdx] || '').replace(/;/g, ', '),
+      album: alIdx >= 0 ? cols[alIdx] : '',
+      durationMs: dIdx >= 0 ? parseInt(cols[dIdx], 10) || 0 : 0,
+      cover: imgIdx >= 0 ? cols[imgIdx] || '' : ''
+    });
+  }
+  return tracks;
+}
+
 export default function SearchBar() {
   const {
     theme,
     config,
     setConfig,
     workerFetch,
+    currentCollection,
     setCurrentCollection,
+    artistView,
+    setArtistView,
     setLoadingCollection,
+    workspaceResetTick,
     recordHistory,
     showToast
   } = useApp();
@@ -40,16 +113,27 @@ export default function SearchBar() {
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const [suggestions, setSuggestions] = useState(null);
-  const [artistAlbums, setArtistAlbums] = useState(null);
-  const [discFilter, setDiscFilter] = useState('all');
+  const [discFilter, setDiscFilter] = useState('playlist');
+  const [discSort, setDiscSort] = useState('date-desc');
   const [loadingSuggest, setLoadingSuggest] = useState(false);
   const [loadingResolve, setLoadingResolve] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
-  const [showBatchModal, setShowBatchModal] = useState(false);
-  const [batchText, setBatchText] = useState('');
+  const [showMultiModal, setShowMultiModal] = useState(false);
+  const [multiText, setMultiText] = useState('');
+  const [multiPlaylistUrl, setMultiPlaylistUrl] = useState('');
+  const [multiCustomTitle, setMultiCustomTitle] = useState('');
 
   const abortRef = useRef(null);
   const containerRef = useRef(null);
+
+  // Clear local search input whenever user switches tabs / returns to Inicio!
+  useEffect(() => {
+    if (workspaceResetTick > 0) {
+      setQuery('');
+      setSuggestions(null);
+      setShowDropdown(false);
+    }
+  }, [workspaceResetTick]);
 
   const isSpotifyUrl = (text) =>
     /(?:open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist|artist)\/[a-zA-Z0-9]+|spotify:(track|album|playlist|artist):[a-zA-Z0-9]+)/i.test(
@@ -119,12 +203,12 @@ export default function SearchBar() {
   const clearEverything = () => {
     setQuery('');
     setSuggestions(null);
-    setArtistAlbums(null);
+    setArtistView(null);
     setCurrentCollection(null);
     setShowDropdown(false);
   };
 
-  const loadIntoWorkspace = (collectionData) => {
+  const buildCollectionObject = (collectionData) => {
     const tracks = (collectionData.tracks || []).map((t, idx) => {
       const noisy = config.cleanStudioFilter && isNoisyBonusTrack(t.title);
       return {
@@ -137,13 +221,13 @@ export default function SearchBar() {
         cover: t.cover || collectionData.cover || '',
         selected: !noisy,
         noisyFlag: noisy,
-        ytMatch: null,
-        alternatives: [],
-        matchStatus: 'idle'
+        ytMatch: t.ytMatch || null,
+        alternatives: t.alternatives || [],
+        matchStatus: t.ytMatch ? 'matched' : 'idle'
       };
     });
 
-    const col = {
+    return {
       id: collectionData.id || `col-${Date.now()}`,
       title: collectionData.title || 'Selección Musical',
       artist: collectionData.artist || '',
@@ -153,20 +237,28 @@ export default function SearchBar() {
       truncatedNote: collectionData.truncatedNote || '',
       tracks
     };
+  };
 
+  const loadIntoWorkspace = (collectionData, keepArtistHeader = false) => {
+    if (!keepArtistHeader) {
+      setArtistView(null);
+    }
+    const col = buildCollectionObject(collectionData);
     setCurrentCollection(col);
+
     recordHistory({
       id: col.id,
-      title: col.artist ? `${col.artist} — ${col.title}` : col.title,
-      subtitle: `${tracks.length} pistas cargadas (${col.sourceType})`,
+      title: col.artist && col.artist !== col.title ? `${col.artist} — ${col.title}` : col.title,
+      subtitle: `${col.tracks.length} pistas (${col.sourceType})`,
       cover: col.cover,
-      trackCount: tracks.length,
+      trackCount: col.tracks.length,
       status: 'searched',
       payload: {
         id: col.id,
-        packageName: col.artist
-          ? `${col.artist} - ${col.title}${col.year ? ` (${col.year})` : ''}`
-          : col.title,
+        packageName:
+          col.artist && col.artist !== 'Spotify Playlist' && col.artist !== col.title
+            ? `${col.artist} - ${col.title}${col.year ? ` (${col.year})` : ''}`
+            : col.title,
         cover: col.cover,
         rawCollection: col
       }
@@ -174,7 +266,25 @@ export default function SearchBar() {
     setShowDropdown(false);
   };
 
-  const handleSelectAlbum = async (album) => {
+  const activateArtistPlaylistTab = (artViewObj) => {
+    if (!artViewObj) return;
+    setDiscFilter('playlist');
+    if (artViewObj.playlistCollection) {
+      setCurrentCollection(artViewObj.playlistCollection);
+    }
+  };
+
+  const handleSelectDiscFilter = (nextFilter) => {
+    setDiscFilter(nextFilter);
+    if (nextFilter === 'playlist' && artistView?.playlistCollection) {
+      setCurrentCollection(artistView.playlistCollection);
+    } else if (nextFilter !== 'playlist') {
+      // Hide tracklist while browsing discography grid until an album is clicked
+      setCurrentCollection(null);
+    }
+  };
+
+  const handleSelectAlbum = async (album, fromArtistGrid = false) => {
     setLoadingResolve(true);
     setLoadingCollection(true);
     setShowDropdown(false);
@@ -182,7 +292,7 @@ export default function SearchBar() {
       const data = await workerFetch(
         `/api/catalog/album?id=${encodeURIComponent(album.id)}&source=${album.source || 'deezer'}`
       );
-      loadIntoWorkspace(data);
+      loadIntoWorkspace(data, fromArtistGrid);
     } catch (err) {
       showToast(`Error al cargar el álbum: ${err.message}`, 'error');
     } finally {
@@ -206,14 +316,46 @@ export default function SearchBar() {
     setLoadingResolve(true);
     setShowDropdown(false);
     setCurrentCollection(null);
-    setDiscFilter('all');
     try {
-      const data = await workerFetch(
-        `/api/catalog/artist?id=${encodeURIComponent(artist.id)}&name=${encodeURIComponent(artist.name)}`
-      );
-      setArtistAlbums({ artist, albums: data.albums || [] });
+      const [discData, topTracksData] = await Promise.all([
+        workerFetch(
+          `/api/catalog/artist?id=${encodeURIComponent(artist.id)}&name=${encodeURIComponent(artist.name)}`
+        ),
+        workerFetch(`/api/autocomplete?q=${encodeURIComponent(artist.name)}`).catch(() => ({ tracks: [] }))
+      ]);
+
+      const topTracks = (topTracksData.tracks || []).map((t, idx) => ({
+        ...t,
+        trackNumber: idx + 1
+      }));
+
+      const plCol =
+        topTracks.length > 0
+          ? buildCollectionObject({
+              id: `art-pl-${artist.id}`,
+              title: `${artist.name} — Top Canciones`,
+              artist: artist.name,
+              cover: artist.picture || topTracks[0]?.cover || '',
+              sourceType: 'PlayList Artista',
+              tracks: topTracks
+            })
+          : null;
+
+      const nextArtistView = {
+        artist,
+        albums: discData.albums || [],
+        playlistCollection: plCol
+      };
+
+      setArtistView(nextArtistView);
+      if (plCol) {
+        setDiscFilter('playlist');
+        setCurrentCollection(plCol);
+      } else {
+        setDiscFilter('all');
+      }
     } catch (err) {
-      showToast(`No se pudo cargar la discografía: ${err.message}`, 'error');
+      showToast(`No se pudo cargar el artista: ${err.message}`, 'error');
     } finally {
       setLoadingResolve(false);
     }
@@ -232,18 +374,57 @@ export default function SearchBar() {
           method: 'POST',
           body: JSON.stringify({ url: raw })
         });
+
+        // Artist URL: Default to "PlayList" tab showing the artist's Spotify top playlist tracks + tabs for Todos/Álbumes/Singles/EPs!
         if (data.artistAlbums) {
-          setCurrentCollection(null);
-          setDiscFilter('all');
-          setArtistAlbums({
+          const plCol =
+            data.tracks && data.tracks.length > 0
+              ? buildCollectionObject({
+                  id: `${data.id}-playlist`,
+                  title: `${data.artist} — Spotify PlayList`,
+                  artist: data.artist,
+                  cover: data.cover,
+                  sourceType: 'Spotify PlayList Artista',
+                  tracks: data.tracks
+                })
+              : null;
+
+          const nextArtView = {
             artist: { name: data.artist, picture: data.cover },
-            albums: data.artistAlbums
-          });
-          showToast(`Discografía de ${data.artist} (${data.artistAlbums.length} lanzamientos)`, 'success');
+            albums: data.artistAlbums,
+            playlistCollection: plCol
+          };
+
+          setArtistView(nextArtView);
+          if (plCol) {
+            setDiscFilter('playlist');
+            setCurrentCollection(plCol);
+            recordHistory({
+              id: plCol.id,
+              title: plCol.title,
+              subtitle: `${plCol.tracks.length} canciones + ${data.artistAlbums.length} discos`,
+              cover: data.cover,
+              trackCount: plCol.tracks.length,
+              status: 'searched',
+              payload: {
+                id: plCol.id,
+                packageName: plCol.title,
+                cover: data.cover,
+                rawCollection: plCol
+              }
+            });
+          } else {
+            setDiscFilter('all');
+            setCurrentCollection(null);
+          }
+          showToast(
+            `${data.artist}: PlayList (${data.tracks?.length || 0} temas) y ${data.artistAlbums.length} lanzamientos`,
+            'success'
+          );
         } else {
-          setArtistAlbums(null);
+          setArtistView(null);
           loadIntoWorkspace(data);
-          showToast(`Cargadas ${data.tracks?.length || 0} pistas de Spotify`, 'success');
+          showToast(`Cargadas ${data.tracks?.length || 0} canciones de Spotify`, 'success');
         }
       } catch (err) {
         showToast(`Error leyendo URL de Spotify: ${err.message}`, 'error');
@@ -268,68 +449,100 @@ export default function SearchBar() {
     }
   };
 
-  const handleProcessBatch = async () => {
-    const raw = batchText.trim();
-    if (!raw) return;
-    const lines = raw
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (!lines.length) return;
+  // Multi-Track / +100 CSV / Spotify Playlist Loader (NEVER writes "Importación por lotes" anywhere!)
+  const handleProcessMultiInput = async () => {
+    const raw = multiText.trim();
+    const optionalSpotifyUrl = multiPlaylistUrl.trim();
+    if (!raw && !optionalSpotifyUrl) return;
 
     setLoadingResolve(true);
     try {
-      const header = lines[0].toLowerCase();
-      if (header.includes('track name') && header.includes('artist name')) {
-        const headers = lines[0].split(',').map((h) => h.replace(/^"|"$/g, '').trim().toLowerCase());
-        const tIdx = headers.findIndex((h) => h.includes('track name'));
-        const aIdx = headers.findIndex((h) => h.includes('artist name'));
-        const alIdx = headers.findIndex((h) => h.includes('album name'));
-        const dIdx = headers.findIndex((h) => h.includes('duration'));
+      // Optional metadata fetch if user pasted the Spotify Playlist URL alongside a +100 CSV!
+      let spMeta = null;
+      if (optionalSpotifyUrl && isSpotifyUrl(optionalSpotifyUrl)) {
+        try {
+          spMeta = await workerFetch('/api/spotify/resolve', {
+            method: 'POST',
+            body: JSON.stringify({ url: optionalSpotifyUrl })
+          });
+        } catch {}
+      }
 
-        const parsedTracks = lines
-          .slice(1)
-          .map((line, idx) => {
-            const cols =
-              line.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g)?.map((c) => c.replace(/^"|"$/g, '').trim()) || [];
-            return {
-              id: `csv-${Date.now()}-${idx}`,
-              trackNumber: idx + 1,
-              title: cols[tIdx] || `Pista ${idx + 1}`,
-              artist: cols[aIdx] || '',
-              album: alIdx >= 0 ? cols[alIdx] : 'Exportify Playlist',
-              durationMs: dIdx >= 0 ? parseInt(cols[dIdx], 10) || 0 : 0
-            };
-          })
-          .filter((t) => t.title);
+      // Case 1: Exportify CSV (+100 / +500 tracks!)
+      const csvTracks = raw ? parseExportifyCsv(raw) : null;
+      if (csvTracks && csvTracks.length > 0) {
+        // Hydrate cover if Spotify URL was given or look up first track's artwork
+        let coverUrl = spMeta?.cover || csvTracks.find((t) => t.cover)?.cover || '';
+        if (!coverUrl && csvTracks[0]) {
+          try {
+            const ac = await workerFetch(
+              `/api/autocomplete?q=${encodeURIComponent(`${csvTracks[0].artist} ${csvTracks[0].title}`)}`
+            );
+            coverUrl = ac.tracks?.[0]?.cover || ac.albums?.[0]?.cover || '';
+          } catch {}
+        }
 
-        setArtistAlbums(null);
+        const plTitle =
+          multiCustomTitle.trim() ||
+          spMeta?.title ||
+          csvTracks[0]?.album ||
+          `Spotify Playlist (${csvTracks.length} canciones)`;
+
+        setArtistView(null);
         loadIntoWorkspace({
-          id: `csv-batch-${Date.now()}`,
-          title: `Playlist Importada (${parsedTracks.length} temas)`,
-          artist: 'Varios Artistas',
-          sourceType: 'CSV / Exportify (+100 pistas)',
-          tracks: parsedTracks
+          id: spMeta?.id || `sp-csv-${Date.now()}`,
+          title: plTitle,
+          artist: spMeta?.artist || 'Spotify Playlist',
+          cover: coverUrl,
+          sourceType: 'Spotify Playlist',
+          tracks: csvTracks.map((t) => ({ ...t, cover: t.cover || coverUrl }))
         });
-        setShowBatchModal(false);
-        setBatchText('');
-        showToast(`Importadas ${parsedTracks.length} canciones desde CSV`, 'success');
+
+        setShowMultiModal(false);
+        setMultiText('');
+        setMultiPlaylistUrl('');
+        setMultiCustomTitle('');
+        showToast(`Spotify Playlist cargada completa (${csvTracks.length} canciones)`, 'success');
         return;
       }
+
+      // Case 2: Only Spotify URL pasted in the top field
+      if (!raw && spMeta) {
+        setArtistView(null);
+        loadIntoWorkspace({
+          ...spMeta,
+          title: multiCustomTitle.trim() || spMeta.title
+        });
+        setShowMultiModal(false);
+        setMultiPlaylistUrl('');
+        setMultiCustomTitle('');
+        showToast(`Cargadas ${spMeta.tracks?.length || 0} canciones de Spotify`, 'success');
+        return;
+      }
+
+      // Case 3: Multiple Spotify URLs and/or plain "Artista - Canción" lines
+      const lines = raw
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
 
       const spotifyLinks = lines.filter((l) => isSpotifyUrl(l));
       const plainLines = lines.filter((l) => !isSpotifyUrl(l));
       let combinedTracks = [];
-      let collectionTitle = 'Lote Universal';
+      let detectedTitle = multiCustomTitle.trim() || spMeta?.title || '';
+      let detectedArtist = spMeta?.artist || '';
+      let detectedCover = spMeta?.cover || '';
+      let detectedType = spMeta?.sourceType || 'Spotify Playlist';
 
       for (const link of spotifyLinks) {
         const data = await workerFetch('/api/spotify/resolve', {
           method: 'POST',
           body: JSON.stringify({ url: link })
         });
-        if (spotifyLinks.length === 1 && plainLines.length === 0) {
-          collectionTitle = data.title || collectionTitle;
-        }
+        if (!detectedTitle && data.title) detectedTitle = data.title;
+        if (!detectedCover && data.cover) detectedCover = data.cover;
+        if (!detectedArtist && data.artist) detectedArtist = data.artist;
+        if (data.sourceType) detectedType = data.sourceType;
         combinedTracks.push(...(data.tracks || []));
       }
 
@@ -352,20 +565,38 @@ export default function SearchBar() {
         }
       });
 
-      combinedTracks = combinedTracks.map((t, i) => ({ ...t, trackNumber: i + 1 }));
-      setArtistAlbums(null);
+      if (!detectedCover && combinedTracks[0]) {
+        try {
+          const ac = await workerFetch(
+            `/api/autocomplete?q=${encodeURIComponent(`${combinedTracks[0].artist} ${combinedTracks[0].title}`)}`
+          );
+          detectedCover = ac.tracks?.[0]?.cover || ac.albums?.[0]?.cover || '';
+        } catch {}
+      }
+
+      combinedTracks = combinedTracks.map((t, i) => ({
+        ...t,
+        trackNumber: i + 1,
+        cover: t.cover || detectedCover
+      }));
+
+      setArtistView(null);
       loadIntoWorkspace({
-        id: `batch-${Date.now()}`,
-        title: collectionTitle,
-        artist: 'Importación por Lotes',
-        sourceType: `Lote (${combinedTracks.length} pistas)`,
+        id: `multi-${Date.now()}`,
+        title: detectedTitle || (combinedTracks[0]?.title ? `${combinedTracks[0].artist || 'Selección'} — Playlist` : 'Selección Musical'),
+        artist: detectedArtist || (spotifyLinks.length > 0 ? 'Spotify Playlist' : 'Varios Artistas'),
+        cover: detectedCover,
+        sourceType: spotifyLinks.length > 0 ? detectedType : 'Playlist Musical',
         tracks: combinedTracks
       });
-      setShowBatchModal(false);
-      setBatchText('');
-      showToast(`Lote cargado con ${combinedTracks.length} pistas`, 'success');
+
+      setShowMultiModal(false);
+      setMultiText('');
+      setMultiPlaylistUrl('');
+      setMultiCustomTitle('');
+      showToast(`${combinedTracks.length} canciones cargadas`, 'success');
     } catch (err) {
-      showToast(`Error en importación por lotes: ${err.message}`, 'error');
+      showToast(`Error al procesar las canciones: ${err.message}`, 'error');
     } finally {
       setLoadingResolve(false);
     }
@@ -393,16 +624,35 @@ export default function SearchBar() {
     return 'COMPILACIÓN';
   };
 
-  const filteredDiscography = artistAlbums
-    ? artistAlbums.albums.filter((a) =>
-        discFilter === 'all' ? true : normalizeRecordCategory(a.recordType) === discFilter
-      )
+  // Filter AND Sort Artist Discography (by Date or Name, Ascending or Descending)
+  const filteredAndSortedDiscography = artistView
+    ? [...artistView.albums]
+        .filter((a) =>
+          discFilter === 'all' || discFilter === 'playlist'
+            ? true
+            : normalizeRecordCategory(a.recordType) === discFilter
+        )
+        .sort((a, b) => {
+          if (discSort === 'date-desc') {
+            return (b.year || '0000').localeCompare(a.year || '0000') || a.title.localeCompare(b.title);
+          }
+          if (discSort === 'date-asc') {
+            return (a.year || '9999').localeCompare(b.year || '9999') || a.title.localeCompare(b.title);
+          }
+          if (discSort === 'name-asc') {
+            return (a.title || '').localeCompare(b.title || '', 'es', { sensitivity: 'base' });
+          }
+          if (discSort === 'name-desc') {
+            return (b.title || '').localeCompare(a.title || '', 'es', { sensitivity: 'base' });
+          }
+          return 0;
+        })
     : [];
 
   return (
-    <div className="space-y-8" ref={containerRef}>
-      {/* THEME-SPECIFIC HERO HEADERS (Makes Melodies, Nocturna, and Bepop unmistakably distinct!) */}
-      {meta.layout === 'poster' && !artistAlbums && (
+    <div className="space-y-7" ref={containerRef}>
+      {/* THEME-SPECIFIC HERO HEADERS */}
+      {meta.layout === 'poster' && !artistView && !currentCollection && (
         <div className="pt-4 pb-2 text-center space-y-3 animate-reveal">
           <div
             className="inline-block px-3.5 py-1 text-[11px] font-mono uppercase tracking-[0.22em] border"
@@ -416,24 +666,24 @@ export default function SearchBar() {
             LIVE SYNC.
           </h1>
           <p className="text-xs sm:text-sm max-w-xl mx-auto opacity-75">
-            Pega cualquier enlace de canción, álbum, playlist o artista de Spotify o explora discografías completas listas para JDownloader.
+            Pega cualquier enlace de canción, álbum, playlist o artista de Spotify o explora discografías completas listas para escuchar o enviar a JDownloader.
           </p>
         </div>
       )}
 
-      {meta.layout === 'floating' && !artistAlbums && (
+      {meta.layout === 'floating' && !artistView && !currentCollection && (
         <div className="pt-4 pb-1 text-center space-y-2.5 animate-reveal">
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight">
             Non-stop music sourcing,{' '}
             <span style={{ color: 'var(--accent-primary)' }}>sin límites.</span>
           </h1>
           <p className="text-xs sm:text-sm opacity-70 max-w-lg mx-auto">
-            Encuentra discos completos, sencillos o listas públicas y sincronízalos en un clic.
+            Encuentra discos completos, sencillos o playlists de Spotify y escúchalos o sincronízalos en un clic.
           </p>
         </div>
       )}
 
-      {meta.layout === 'sidebar' && !artistAlbums && (
+      {meta.layout === 'sidebar' && !artistView && !currentCollection && (
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-1 animate-reveal">
           <div>
             <p className="text-xs font-mono uppercase tracking-widest opacity-60">
@@ -458,8 +708,8 @@ export default function SearchBar() {
       >
         {/* Top Micro Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2 text-xs opacity-75">
-            <span>Modo de búsqueda:</span>
+          <div className="flex items-center gap-2 text-xs opacity-80">
+            <span>Prioridad:</span>
             <div className="inline-flex rounded-full p-0.5 theme-surface">
               <button
                 type="button"
@@ -484,15 +734,15 @@ export default function SearchBar() {
 
           <button
             type="button"
-            onClick={() => setShowBatchModal(true)}
+            onClick={() => setShowMultiModal(true)}
             className="px-3.5 py-1.5 rounded-full text-xs font-semibold theme-surface hover:opacity-95 flex items-center gap-1.5 transition"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-            <span>Importar Lote / +100 CSV</span>
+            <span>+100 CSV / Varias URLs</span>
           </button>
         </div>
 
-        {/* Input Form */}
+        {/* Input Form — Fixed: uses `.sonar-search-input` so NO white flash occurs before pink/accent border! */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -525,11 +775,10 @@ export default function SearchBar() {
                   clearEverything();
                 }
               }}
-              placeholder="Busca artista, álbum, canción o pega enlace Spotify (canción, álbum, playlist o artista)..."
-              className={`w-full pl-12 pr-11 py-4 text-sm sm:text-base theme-surface focus:outline-none focus:ring-2 transition-all ${
+              placeholder="Busca artista, álbum, canción o pega URL de Spotify (canción, álbum, playlist o artista)..."
+              className={`sonar-search-input w-full pl-12 pr-11 py-4 text-sm sm:text-base theme-surface ${
                 meta.layout === 'poster' ? 'rounded-none' : 'rounded-full'
               }`}
-              style={{ '--tw-ring-color': 'var(--accent-primary)' }}
             />
 
             {query && (
@@ -560,9 +809,9 @@ export default function SearchBar() {
           </button>
         </form>
 
-        {/* LIVE TYPEAHEAD DROPDOWN WITH LARGE COVERS & CIRCULAR ARTIST PORTRAITS */}
+        {/* LIVE TYPEAHEAD DROPDOWN */}
         {showDropdown && (loadingSuggest || suggestions) && (
-          <div className="absolute left-0 right-0 top-full mt-3 rounded-3xl p-5 z-40 max-h-[76vh] overflow-y-auto theme-dropdown animate-menu-origin">
+          <div className="absolute left-0 right-0 top-full mt-3 rounded-3xl p-5 z-40 max-h-[74vh] overflow-y-auto theme-dropdown animate-menu-origin">
             {loadingSuggest && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4">
                 {[1, 2, 3, 4].map((n) => (
@@ -576,12 +825,11 @@ export default function SearchBar() {
 
             {!loadingSuggest && suggestions && (
               <div className="space-y-6">
-                {/* 1. Artists Row: Large Circular Portraits (like Spotify Popular Artists!) */}
                 {suggestions.artists?.length > 0 && (
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider opacity-70">
                       <User className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-                      <span>Artistas — Haz clic para abrir discografía completa</span>
+                      <span>Artistas — PlayList y Discografía completa</span>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {suggestions.artists.map((art) => (
@@ -607,7 +855,7 @@ export default function SearchBar() {
                             className="text-[11px] opacity-70 group-hover:opacity-100 mt-0.5"
                             style={{ color: 'var(--accent-primary)' }}
                           >
-                            Ver álbumes y singles →
+                            Ver PlayList y discos →
                           </span>
                         </button>
                       ))}
@@ -615,7 +863,6 @@ export default function SearchBar() {
                   </div>
                 )}
 
-                {/* 2. Albums & Songs Columns with Large High-Res Covers */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                   <div className="lg:col-span-7 space-y-3">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider opacity-70">
@@ -627,7 +874,7 @@ export default function SearchBar() {
                         <button
                           key={alb.id}
                           type="button"
-                          onClick={() => handleSelectAlbum(alb)}
+                          onClick={() => handleSelectAlbum(alb, false)}
                           className="group flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-white/5 transition text-left"
                         >
                           <img
@@ -685,16 +932,18 @@ export default function SearchBar() {
         )}
       </div>
 
-      {/* FULL-WIDTH VISUAL ARTIST DISCOGRAPHY WITH ALBUM / SINGLE / EP FILTER TABS */}
-      {artistAlbums && (
-        <section className="space-y-6 animate-reveal">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-4 border-b"
-               style={{ borderColor: 'var(--border-color)' }}>
+      {/* ARTIST HUB: DEFAULT "PlayList" TAB + DISCOGRAPHY FILTERS + SORTING (Date & Name Asc/Desc) */}
+      {artistView && (
+        <section className="space-y-5 animate-reveal">
+          <div
+            className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-4 border-b"
+            style={{ borderColor: 'var(--border-color)' }}
+          >
             <div className="flex items-center gap-5">
-              {artistAlbums.artist.picture ? (
+              {artistView.artist.picture ? (
                 <img
-                  src={artistAlbums.artist.picture}
-                  alt={artistAlbums.artist.name}
+                  src={artistView.artist.picture}
+                  alt={artistView.artist.name}
                   className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover shadow-2xl shrink-0"
                 />
               ) : (
@@ -704,144 +953,214 @@ export default function SearchBar() {
               )}
               <div>
                 <span className="text-xs font-mono uppercase tracking-widest opacity-65">
-                  DISCOGRAFÍA COMPLETA
+                  PERFIL DE ARTISTA
                 </span>
                 <h2 className="text-2xl sm:text-4xl font-extrabold mt-0.5">
-                  {artistAlbums.artist.name}
+                  {artistView.artist.name}
                 </h2>
                 <p className="text-xs sm:text-sm opacity-70 mt-1">
-                  {artistAlbums.albums.length} lanzamientos encontrados • Elige tipo de publicación abajo
+                  {artistView.playlistCollection
+                    ? `${artistView.playlistCollection.tracks.length} éxitos en PlayList • `
+                    : ''}
+                  {artistView.albums.length} publicaciones en discografía
                 </p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={() => setArtistAlbums(null)}
+              onClick={clearEverything}
               className="self-start md:self-center px-4 py-2 rounded-full text-xs font-semibold theme-surface hover:opacity-100 opacity-80"
             >
-              ✕ Cerrar discografía
+              ✕ Cerrar artista
             </button>
           </div>
 
-          {/* Sliding Filter Tabs: Todos | Álbumes | Singles | EPs | Recopilatorios */}
-          <div className="flex flex-wrap items-center gap-2">
-            {RECORD_FILTERS.map((f) => {
-              const count =
-                f.id === 'all'
-                  ? artistAlbums.albums.length
-                  : artistAlbums.albums.filter((a) => normalizeRecordCategory(a.recordType) === f.id).length;
+          {/* Filter Tabs (PlayList first and selected by default!) + Sort Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {RECORD_FILTERS.map((f) => {
+                if (f.id === 'playlist') {
+                  if (!artistView.playlistCollection) return null;
+                  const active = discFilter === 'playlist';
+                  return (
+                    <button
+                      key="playlist"
+                      type="button"
+                      onClick={() => activateArtistPlaylistTab(artistView)}
+                      className={`px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
+                        active ? 'theme-btn-primary animate-elastic shadow-md' : 'theme-surface opacity-80 hover:opacity-100'
+                      }`}
+                    >
+                      <ListMusic className="w-3.5 h-3.5" />
+                      <span>PlayList</span>
+                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-black/20">
+                        {artistView.playlistCollection.tracks.length}
+                      </span>
+                    </button>
+                  );
+                }
 
-              if (f.id !== 'all' && count === 0) return null;
-              const active = discFilter === f.id;
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setDiscFilter(f.id)}
-                  className={`px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
-                    active ? 'theme-btn-primary animate-elastic shadow-md' : 'theme-surface opacity-75 hover:opacity-100'
-                  }`}
+                const count =
+                  f.id === 'all'
+                    ? artistView.albums.length
+                    : artistView.albums.filter((a) => normalizeRecordCategory(a.recordType) === f.id).length;
+
+                if (f.id !== 'all' && count === 0) return null;
+                const active = discFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => handleSelectDiscFilter(f.id)}
+                    className={`px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
+                      active ? 'theme-btn-primary animate-elastic shadow-md' : 'theme-surface opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-black/20">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Discography Sort Dropdown (Date & Name Asc/Desc) */}
+            {discFilter !== 'playlist' && artistView.albums.length > 1 && (
+              <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full theme-surface text-xs">
+                <ArrowUpDown className="w-3.5 h-3.5 opacity-70" style={{ color: 'var(--accent-primary)' }} />
+                <span className="opacity-70 hidden sm:inline">Ordenar:</span>
+                <select
+                  value={discSort}
+                  onChange={(e) => setDiscSort(e.target.value)}
+                  className="bg-transparent font-bold focus:outline-none cursor-pointer"
                 >
-                  <span>{f.label}</span>
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-black/20">
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
+                  {SORT_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className="bg-neutral-900 text-white">
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
-          {/* Large Cover Art Grid (Spotify / Melodies / Bepop style!) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-            {filteredDiscography.map((alb) => (
-              <button
-                key={`${alb.source}-${alb.id}`}
-                type="button"
-                onClick={() => handleSelectAlbum(alb)}
-                className="group text-left space-y-2.5 focus:outline-none transition-transform duration-300 hover:-translate-y-1"
-              >
-                <div className="relative aspect-square w-full overflow-hidden rounded-2xl shadow-lg bg-black/20">
-                  {alb.cover ? (
-                    <img
-                      src={alb.cover}
-                      alt={alb.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center theme-surface">
-                      <Disc className="w-12 h-12 opacity-40" />
-                    </div>
-                  )}
+          {/* Show Discography Grid when any tab other than PlayList is active */}
+          {discFilter !== 'playlist' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5 pt-1">
+              {filteredAndSortedDiscography.map((alb) => (
+                <button
+                  key={`${alb.source}-${alb.id}`}
+                  type="button"
+                  onClick={() => handleSelectAlbum(alb, true)}
+                  className="group text-left space-y-2.5 focus:outline-none transition-transform duration-300 hover:-translate-y-1"
+                >
+                  <div className="relative aspect-square w-full overflow-hidden rounded-2xl shadow-lg bg-black/20">
+                    {alb.cover ? (
+                      <img
+                        src={alb.cover}
+                        alt={alb.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center theme-surface">
+                        <Disc className="w-12 h-12 opacity-40" />
+                      </div>
+                    )}
 
-                  {/* Hover Play / Load Disc Floating Badge */}
-                  <div
-                    className="absolute bottom-3 right-3 w-11 h-11 rounded-full flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300"
-                    style={{
-                      backgroundColor: 'var(--accent-primary)',
-                      color: 'var(--accent-on-primary)'
-                    }}
-                  >
-                    <Play className="w-5 h-5 fill-current ml-0.5" />
+                    <div
+                      className="absolute bottom-3 right-3 w-11 h-11 rounded-full flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300"
+                      style={{
+                        backgroundColor: 'var(--accent-primary)',
+                        color: 'var(--accent-on-primary)'
+                      }}
+                    >
+                      <Play className="w-5 h-5 fill-current ml-0.5" />
+                    </div>
+
+                    <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold backdrop-blur-md bg-black/65 text-white">
+                      {recordTypeLabel(alb.recordType)}
+                    </span>
                   </div>
 
-                  <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold backdrop-blur-md bg-black/65 text-white">
-                    {recordTypeLabel(alb.recordType)}
-                  </span>
-                </div>
-
-                <div>
-                  <h4 className="font-bold text-sm leading-snug line-clamp-2 group-hover:underline">
-                    {alb.title}
-                  </h4>
-                  <p className="text-xs opacity-65 mt-0.5 font-mono">
-                    {alb.year || 'Lanzamiento'}
-                  </p>
-                </div>
-              </button>
-            ))}
-          </div>
+                  <div>
+                    <h4 className="font-bold text-sm leading-snug line-clamp-2 group-hover:underline">
+                      {alb.title}
+                    </h4>
+                    <p className="text-xs opacity-65 mt-0.5 font-mono">
+                      {alb.year || 'Lanzamiento'}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
-      {/* Batch & CSV Modal */}
-      {showBatchModal && (
+      {/* +100 CSV / MULTI-URL SPOTIFY PLAYLIST MODAL (Zero "Importación por lotes" labels!) */}
+      {showMultiModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="theme-dropdown w-full max-w-2xl rounded-3xl p-6 space-y-4 animate-menu-origin">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-lg font-bold">
-                  Importador Universal por Lotes y Mega-Playlists (+100 temas)
+                <h3 className="text-lg font-extrabold">
+                  Playlists Grandes de Spotify (+100 / +500 canciones) y Listas CSV
                 </h3>
                 <p className="text-xs opacity-75 mt-0.5">
-                  Pega varios enlaces de Spotify, una lista &quot;Artista - Canción&quot; línea por línea, o un CSV de Exportify.
+                  Carga playlists completas sin límite de 100 temas conservando su título y portada oficial de Spotify.
                 </p>
               </div>
               <button
-                onClick={() => setShowBatchModal(false)}
+                onClick={() => setShowMultiModal(false)}
                 className="p-2 rounded-full theme-surface"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold opacity-75 mb-1">
+                  URL de la Playlist de Spotify (Opcional, para extraer su Portada y Nombre oficial)
+                </label>
+                <input
+                  type="url"
+                  value={multiPlaylistUrl}
+                  onChange={(e) => setMultiPlaylistUrl(e.target.value)}
+                  placeholder="https://open.spotify.com/playlist/..."
+                  className="w-full px-3.5 py-2.5 rounded-xl text-xs theme-surface focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold opacity-75 mb-1">
+                  Nombre personalizado (Opcional)
+                </label>
+                <input
+                  type="text"
+                  value={multiCustomTitle}
+                  onChange={(e) => setMultiCustomTitle(e.target.value)}
+                  placeholder="Ej: Mi Playlist Favorita 2026"
+                  className="w-full px-3.5 py-2.5 rounded-xl text-xs theme-surface focus:outline-none"
+                />
+              </div>
+            </div>
+
             <textarea
-              rows={9}
-              value={batchText}
-              onChange={(e) => setBatchText(e.target.value)}
-              placeholder={`Ejemplos admitidos:
-https://open.spotify.com/track/...
-https://open.spotify.com/album/...
-Daft Punk - Digital Love
-Pink Floyd - Time`}
-              className="w-full p-4 rounded-2xl text-xs font-mono theme-surface focus:outline-none focus:ring-2"
-              style={{ '--tw-ring-color': 'var(--accent-primary)' }}
+              rows={8}
+              value={multiText}
+              onChange={(e) => setMultiText(e.target.value)}
+              placeholder={`Sube abajo un archivo .CSV de Exportify (carga 200, 500 o +1.000 canciones completas) o pega aquí:
+- Varias URLs de Spotify (una por línea)
+- Canciones en formato Artista - Título`}
+              className="w-full p-4 rounded-2xl text-xs font-mono theme-surface focus:outline-none"
             />
 
-            <div className="flex items-center justify-between gap-3">
-              <label className="px-4 py-2.5 rounded-full text-xs font-semibold theme-surface cursor-pointer hover:opacity-90">
-                Subir archivo .CSV / .TXT
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="px-4 py-2.5 rounded-full text-xs font-bold theme-elevated cursor-pointer hover:opacity-90">
+                Seleccionar archivo .CSV (Exportify) / .TXT
                 <input
                   type="file"
                   accept=".csv,.txt"
@@ -849,8 +1168,13 @@ Pink Floyd - Time`}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
+                    if (!multiCustomTitle && file.name) {
+                      setMultiCustomTitle(
+                        file.name.replace(/\.(csv|txt)$/i, '').replace(/_/g, ' ')
+                      );
+                    }
                     const reader = new FileReader();
-                    reader.onload = () => setBatchText(String(reader.result || ''));
+                    reader.onload = () => setMultiText(String(reader.result || ''));
                     reader.readAsText(file);
                   }}
                 />
@@ -858,18 +1182,18 @@ Pink Floyd - Time`}
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setShowBatchModal(false)}
+                  onClick={() => setShowMultiModal(false)}
                   className="px-4 py-2.5 rounded-full text-xs font-semibold theme-surface"
                 >
                   Cancelar
                 </button>
                 <button
-                  onClick={handleProcessBatch}
-                  disabled={loadingResolve || !batchText.trim()}
+                  onClick={handleProcessMultiInput}
+                  disabled={loadingResolve || (!multiText.trim() && !multiPlaylistUrl.trim())}
                   className="theme-btn-primary px-5 py-2.5 text-xs flex items-center gap-2"
                 >
                   {loadingResolve ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                  <span>Cargar Lote</span>
+                  <span>Cargar Canciones</span>
                 </button>
               </div>
             </div>

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { checkJDownloaderLocal } from '../utils/jdownloader';
-import { LEGACY_REMOVED_THEMES, getThemeMeta } from '../utils/themes';
+import { LEGACY_REMOVED_THEMES, getThemeMeta, getWallpaperMeta } from '../utils/themes';
 
 const AppContext = createContext(null);
 
@@ -8,9 +8,11 @@ const STORAGE_KEYS = {
   CONFIG: 'sonarsync_config_v1',
   CRATE: 'sonarsync_crate_v2',
   LEGACY_CRATE: 'sonarsync_crate_v1',
+  PLAYLISTS: 'sonarsync_mylists_v1',
   HISTORY: 'sonarsync_history_v1',
   THEME: 'sonarsync_theme_v3',
   MODE: 'sonarsync_mode_v3',
+  WALLPAPER: 'sonarsync_wallpaper_v1',
   QUOTA: 'sonarsync_quota_v3'
 };
 
@@ -23,7 +25,7 @@ const DEFAULT_CONFIG = {
     'https://pipedapi.adminforge.de',
     'https://api.piped.private.coffee'
   ],
-  preferMode: 'audio', // 'audio' | 'video'
+  preferMode: 'audio',
   cleanStudioFilter: true,
   numberedSubpackages: false,
   autoStartJD: true
@@ -46,6 +48,7 @@ export function AppProvider({ children }) {
   });
 
   const [mode, setMode] = useState(() => localStorage.getItem(STORAGE_KEYS.MODE) || 'dark');
+  const [wallpaper, setWallpaper] = useState(() => localStorage.getItem(STORAGE_KEYS.WALLPAPER) || 'default');
 
   const setTheme = useCallback((nextTheme) => {
     setThemeState(nextTheme);
@@ -67,7 +70,6 @@ export function AppProvider({ children }) {
   const [authChecking, setAuthChecking] = useState(true);
   const [jdOnline, setJdOnline] = useState(false);
 
-  // Cloudflare Worker API key inventory reported by /api/ping
   const [workerKeyInfo, setWorkerKeyInfo] = useState({
     cfKeysCount: 0,
     cfKeyLabels: [],
@@ -97,10 +99,26 @@ export function AppProvider({ children }) {
     };
   });
 
+  // Search / Workspace states (cleared automatically when switching sections!)
   const [currentCollection, setCurrentCollection] = useState(null);
+  const [artistView, setArtistView] = useState(null);
   const [loadingCollection, setLoadingCollection] = useState(false);
+  const [workspaceResetTick, setWorkspaceResetTick] = useState(0);
 
-  // Multi-Crate State: supports unlimited named crates + default crate + choice modal
+  const resetWorkspace = useCallback(() => {
+    setCurrentCollection(null);
+    setArtistView(null);
+    setWorkspaceResetTick((t) => t + 1);
+  }, []);
+
+  // Global Confirmation Dialog State (Mandatory for every delete/empty action)
+  const [confirmState, setConfirmState] = useState(null);
+  const askConfirm = useCallback(({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm }) => {
+    setConfirmState({ title, message, confirmLabel, danger, onConfirm });
+  }, []);
+  const closeConfirm = useCallback(() => setConfirmState(null), []);
+
+  // Multi-Crate State (Bandejas JD)
   const [crateState, setCrateState] = useState(() => {
     try {
       const v2 = JSON.parse(localStorage.getItem(STORAGE_KEYS.CRATE));
@@ -119,13 +137,6 @@ export function AppProvider({ children }) {
           activeViewCrateId: 'default'
         };
       }
-      if (v1 && Array.isArray(v1.crates) && v1.crates.length > 0) {
-        return {
-          crates: v1.crates,
-          defaultCrateId: v1.defaultCrateId || v1.crates[0].id,
-          activeViewCrateId: v1.defaultCrateId || v1.crates[0].id
-        };
-      }
     } catch {}
     return {
       crates: [{ id: 'default', name: 'Bandeja Principal', packages: [] }],
@@ -136,6 +147,34 @@ export function AppProvider({ children }) {
 
   const [pendingCratePackage, setPendingCratePackage] = useState(null);
 
+  // "Mis Listas" State (Personal Playlists with persistent YouTube URLs & Playback)
+  const [myListsState, setMyListsState] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.PLAYLISTS));
+      if (saved && Array.isArray(saved.lists) && saved.lists.length > 0) {
+        return {
+          lists: saved.lists,
+          defaultListId: saved.defaultListId || saved.lists[0].id,
+          activeListId: saved.activeListId || saved.defaultListId || saved.lists[0].id
+        };
+      }
+    } catch {}
+    return {
+      lists: [{ id: 'mylist-favs', name: 'Mis Favoritas', tracks: [] }],
+      defaultListId: 'mylist-favs',
+      activeListId: 'mylist-favs'
+    };
+  });
+
+  const [pendingListPayload, setPendingListPayload] = useState(null);
+
+  // Global Always-Visible Playback Deck Queue
+  const [playerQueue, setPlayerQueue] = useState([]); // Array of { id, title, artist, cover, videoId, url, durationMs }
+  const [playerIndex, setPlayerIndex] = useState(-1);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState(true); // Continuous multi-track playback vs single song
+  const [loopQueue, setLoopQueue] = useState(false);
+
   const [history, setHistory] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(STORAGE_KEYS.HISTORY)) || [];
@@ -144,7 +183,6 @@ export function AppProvider({ children }) {
     }
   });
 
-  const [previewTrack, setPreviewTrack] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((message, type = 'info') => {
@@ -164,6 +202,19 @@ export function AppProvider({ children }) {
     localStorage.setItem(STORAGE_KEYS.MODE, mode);
   }, [mode]);
 
+  // Apply custom smoky wallpaper or theme default
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.WALLPAPER, wallpaper);
+    const meta = getWallpaperMeta(wallpaper);
+    if (meta && meta.url) {
+      document.documentElement.style.setProperty('--custom-wallpaper', `url('${meta.url}')`);
+      document.body.classList.add('has-custom-wallpaper');
+    } else {
+      document.documentElement.style.removeProperty('--custom-wallpaper');
+      document.body.classList.remove('has-custom-wallpaper');
+    }
+  }, [wallpaper]);
+
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(config));
   }, [config]);
@@ -173,6 +224,10 @@ export function AppProvider({ children }) {
   }, [crateState]);
 
   useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.PLAYLISTS, JSON.stringify(myListsState));
+  }, [myListsState]);
+
+  useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history));
   }, [history]);
 
@@ -180,7 +235,7 @@ export function AppProvider({ children }) {
     localStorage.setItem(STORAGE_KEYS.QUOTA, JSON.stringify(quotaStats));
   }, [quotaStats]);
 
-  // Subtle physical scroll-velocity tilt
+  // Scroll velocity tilt
   useEffect(() => {
     let lastY = window.scrollY;
     let rafId = null;
@@ -190,7 +245,7 @@ export function AppProvider({ children }) {
       rafId = requestAnimationFrame(() => {
         const dy = window.scrollY - lastY;
         lastY = window.scrollY;
-        const tilt = Math.max(-0.55, Math.min(0.55, dy * 0.014));
+        const tilt = Math.max(-0.5, Math.min(0.5, dy * 0.012));
         document.documentElement.style.setProperty('--scroll-tilt', `${tilt.toFixed(2)}deg`);
         clearTimeout(resetTimer);
         resetTimer = setTimeout(() => {
@@ -278,10 +333,7 @@ export function AppProvider({ children }) {
       }
 
       if (data.totalPoolKeys !== undefined && data.cfKeysCount !== undefined) {
-        setWorkerKeyInfo((prev) => ({
-          ...prev,
-          cfKeysCount: data.cfKeysCount
-        }));
+        setWorkerKeyInfo((prev) => ({ ...prev, cfKeysCount: data.cfKeysCount }));
       }
 
       if (data.engineUsed || data.cacheHit !== undefined || data.keyUsed) {
@@ -303,6 +355,40 @@ export function AppProvider({ children }) {
     [config]
   );
 
+  // Sync newly resolved YouTube URLs automatically into "Mis Listas" & "History" so saved tracks always keep their URL!
+  const propagateResolvedUrl = useCallback((artist, title, ytMatch) => {
+    if (!ytMatch?.url || !title) return;
+    const normA = (artist || '').trim().toLowerCase();
+    const normT = title.trim().toLowerCase();
+
+    setMyListsState((prev) => {
+      let changed = false;
+      const nextLists = prev.lists.map((lst) => {
+        let listChanged = false;
+        const nextTracks = lst.tracks.map((trk) => {
+          if (
+            !trk.url &&
+            trk.title?.trim().toLowerCase() === normT &&
+            (!normA || trk.artist?.trim().toLowerCase() === normA)
+          ) {
+            changed = true;
+            listChanged = true;
+            return {
+              ...trk,
+              url: ytMatch.url,
+              videoId: ytMatch.videoId,
+              ytTitle: ytMatch.title
+            };
+          }
+          return trk;
+        });
+        return listChanged ? { ...lst, tracks: nextTracks } : lst;
+      });
+      return changed ? { ...prev, lists: nextLists } : prev;
+    });
+  }, []);
+
+  // History management
   const recordHistory = useCallback((entry) => {
     setHistory((prev) => {
       const existingIdx = prev.findIndex((h) => h.id === entry.id);
@@ -327,7 +413,9 @@ export function AppProvider({ children }) {
     );
   }, []);
 
-  // Multi-Crate CRUD Actions
+  // =========================================================================
+  // MULTI-CRATE (BANDEJAS JDOWNLOADER) + INLINE RENAME OF CRATES, PACKAGES & TRACKS
+  // =========================================================================
   const createCrate = useCallback((name, makeDefault = false) => {
     const cleanName = (name || '').trim() || `Bandeja ${Date.now().toString().slice(-3)}`;
     const id = `crate-${Date.now()}`;
@@ -347,7 +435,53 @@ export function AppProvider({ children }) {
       ...prev,
       crates: prev.crates.map((c) => (c.id === id ? { ...c, name: clean } : c))
     }));
-  }, []);
+    showToast(`Bandeja renombrada a "${clean}"`, 'success');
+  }, [showToast]);
+
+  const renamePackageInCrate = useCallback((crateId, pkgId, newPkgName) => {
+    const clean = (newPkgName || '').trim();
+    if (!clean) return;
+    setCrateState((prev) => ({
+      ...prev,
+      crates: prev.crates.map((c) =>
+        c.id === crateId
+          ? {
+              ...c,
+              packages: c.packages.map((p) => (p.id === pkgId ? { ...p, packageName: clean } : p))
+            }
+          : c
+      )
+    }));
+    showToast('Nombre del álbum/playlist actualizado en la bandeja', 'success');
+  }, [showToast]);
+
+  const renameTrackInCrate = useCallback((crateId, pkgId, trackIdx, newArtist, newTitle) => {
+    const cleanTitle = (newTitle || '').trim();
+    if (!cleanTitle) return;
+    setCrateState((prev) => ({
+      ...prev,
+      crates: prev.crates.map((c) =>
+        c.id === crateId
+          ? {
+              ...c,
+              packages: c.packages.map((p) =>
+                p.id === pkgId
+                  ? {
+                      ...p,
+                      tracks: p.tracks.map((t, idx) =>
+                        idx === trackIdx
+                          ? { ...t, artist: (newArtist ?? t.artist).trim(), title: cleanTitle }
+                          : t
+                      )
+                    }
+                  : p
+              )
+            }
+          : c
+      )
+    }));
+    showToast('Canción renombrada en la bandeja', 'success');
+  }, [showToast]);
 
   const setDefaultCrate = useCallback((id) => {
     setCrateState((prev) => {
@@ -417,10 +551,9 @@ export function AppProvider({ children }) {
     [crateState.defaultCrateId, recordHistory, showToast]
   );
 
-  // Opens choice dialog so user can pick Default Crate or any other Crate (or create a new one)
   const requestAddToCrate = useCallback((pkg) => {
     if (!pkg || !pkg.tracks?.length) {
-      showToast('No hay pistas con enlace listas para añadir.', 'error');
+      showToast('No hay pistas listas para añadir.', 'error');
       return;
     }
     setPendingCratePackage(pkg);
@@ -448,6 +581,243 @@ export function AppProvider({ children }) {
     });
   }, []);
 
+  // =========================================================================
+  // "MIS LISTAS" (PERSONAL PLAYLISTS WITH PERSISTENT YOUTUBE URLS)
+  // =========================================================================
+  const createMyList = useCallback((name, makeDefault = false) => {
+    const clean = (name || '').trim() || `Mi Lista ${Date.now().toString().slice(-3)}`;
+    const id = `mylist-${Date.now()}`;
+    setMyListsState((prev) => ({
+      lists: [...prev.lists, { id, name: clean, tracks: [] }],
+      defaultListId: makeDefault ? id : prev.defaultListId,
+      activeListId: id
+    }));
+    showToast(`Lista "${clean}" creada en Mis Listas`, 'success');
+    return id;
+  }, [showToast]);
+
+  const renameMyList = useCallback((id, newName) => {
+    const clean = (newName || '').trim();
+    if (!clean) return;
+    setMyListsState((prev) => ({
+      ...prev,
+      lists: prev.lists.map((l) => (l.id === id ? { ...l, name: clean } : l))
+    }));
+    showToast(`Lista renombrada a "${clean}"`, 'success');
+  }, [showToast]);
+
+  const renameTrackInMyList = useCallback((listId, trackId, newArtist, newTitle) => {
+    const cleanTitle = (newTitle || '').trim();
+    if (!cleanTitle) return;
+    setMyListsState((prev) => ({
+      ...prev,
+      lists: prev.lists.map((l) =>
+        l.id === listId
+          ? {
+              ...l,
+              tracks: l.tracks.map((t) =>
+                t.id === trackId
+                  ? { ...t, artist: (newArtist ?? t.artist).trim(), title: cleanTitle }
+                  : t
+              )
+            }
+          : l
+      )
+    }));
+    showToast('Canción actualizada en tu lista', 'success');
+  }, [showToast]);
+
+  const setDefaultMyList = useCallback((id) => {
+    setMyListsState((prev) => {
+      const target = prev.lists.find((l) => l.id === id);
+      if (target) showToast(`"${target.name}" es ahora tu lista predeterminada`, 'info');
+      return { ...prev, defaultListId: id };
+    });
+  }, [showToast]);
+
+  const setActiveMyListId = useCallback((id) => {
+    setMyListsState((prev) => ({ ...prev, activeListId: id }));
+  }, []);
+
+  const deleteMyList = useCallback((id) => {
+    setMyListsState((prev) => {
+      if (prev.lists.length <= 1) {
+        showToast('Debe existir al menos una lista en Mis Listas.', 'error');
+        return prev;
+      }
+      const rem = prev.lists.filter((l) => l.id !== id);
+      const nextDef = prev.defaultListId === id ? rem[0].id : prev.defaultListId;
+      const nextAct = prev.activeListId === id ? nextDef : prev.activeListId;
+      return { lists: rem, defaultListId: nextDef, activeListId: nextAct };
+    });
+  }, [showToast]);
+
+  const addTracksToMyList = useCallback((tracksInput, targetListId = null) => {
+    if (!tracksInput?.length) return;
+    const chosenId = targetListId || myListsState.defaultListId;
+    let listName = 'Mis Listas';
+
+    setMyListsState((prev) => {
+      const exists = prev.lists.some((l) => l.id === chosenId);
+      const finalId = exists ? chosenId : prev.lists[0].id;
+      return {
+        ...prev,
+        activeListId: finalId,
+        lists: prev.lists.map((l) => {
+          if (l.id !== finalId) return l;
+          listName = l.name;
+          const existingMap = new Map(
+            l.tracks.map((t) => [`${(t.artist || '').toLowerCase()}::${(t.title || '').toLowerCase()}`, t])
+          );
+          const merged = [...l.tracks];
+
+          for (const raw of tracksInput) {
+            const key = `${(raw.artist || '').toLowerCase()}::${(raw.title || '').toLowerCase()}`;
+            const incomingUrl = raw.url || raw.ytMatch?.url || '';
+            const incomingVid = raw.videoId || raw.ytMatch?.videoId || '';
+            const incomingYtTitle = raw.ytTitle || raw.ytMatch?.title || '';
+
+            if (existingMap.has(key)) {
+              // If already in list without URL and incoming has URL, upgrade it so URL is preserved!
+              const prevTrk = existingMap.get(key);
+              if (!prevTrk.url && incomingUrl) {
+                const idx = merged.findIndex((m) => m.id === prevTrk.id);
+                if (idx >= 0) {
+                  merged[idx] = {
+                    ...prevTrk,
+                    url: incomingUrl,
+                    videoId: incomingVid,
+                    ytTitle: incomingYtTitle
+                  };
+                }
+              }
+            } else {
+              const newEntry = {
+                id: raw.id || `mlt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                title: raw.title || 'Canción',
+                artist: raw.artist || '',
+                album: raw.album || '',
+                cover: raw.cover || '',
+                durationMs: raw.durationMs || 0,
+                url: incomingUrl,
+                videoId: incomingVid,
+                ytTitle: incomingYtTitle
+              };
+              merged.push(newEntry);
+              existingMap.set(key, newEntry);
+            }
+          }
+          return { ...l, tracks: merged };
+        })
+      };
+    });
+
+    showToast(`Guardadas en "${listName}"`, 'success');
+  }, [myListsState.defaultListId, showToast]);
+
+  const requestAddToMyList = useCallback((tracksArray, labelTitle = 'Selección') => {
+    if (!tracksArray?.length) {
+      showToast('No hay canciones seleccionadas para añadir a Mis Listas.', 'error');
+      return;
+    }
+    setPendingListPayload({ title: labelTitle, tracks: tracksArray });
+  }, [showToast]);
+
+  const removeTrackFromMyList = useCallback((listId, trackId) => {
+    setMyListsState((prev) => ({
+      ...prev,
+      lists: prev.lists.map((l) =>
+        l.id === listId ? { ...l, tracks: l.tracks.filter((t) => t.id !== trackId) } : l
+      )
+    }));
+  }, []);
+
+  const clearMyList = useCallback((listId) => {
+    setMyListsState((prev) => ({
+      ...prev,
+      lists: prev.lists.map((l) => (l.id === listId ? { ...l, tracks: [] } : l))
+    }));
+  }, []);
+
+  // =========================================================================
+  // GLOBAL ALWAYS-VISIBLE PLAYER DECK (AUTO-RESOLVES URL IF MISSING!)
+  // =========================================================================
+  const ensureTrackPlayable = useCallback(
+    async (track) => {
+      if (track.videoId) return track;
+      if (track.url && track.url.includes('v=')) {
+        try {
+          const vid = new URL(track.url).searchParams.get('v');
+          if (vid) return { ...track, videoId: vid };
+        } catch {}
+      }
+      // On-demand Smart Match so user can listen immediately from Mis Listas / Historial!
+      const res = await workerFetch('/api/youtube/match', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: track.title,
+          artist: track.artist,
+          album: track.album || '',
+          durationMs: track.durationMs || 0,
+          preferMode: config.preferMode
+        })
+      });
+      if (!res.bestMatch?.videoId) {
+        throw new Error(`No se encontró audio en YouTube para "${track.title}"`);
+      }
+      propagateResolvedUrl(track.artist, track.title, res.bestMatch);
+      return {
+        ...track,
+        videoId: res.bestMatch.videoId,
+        url: res.bestMatch.url,
+        ytTitle: res.bestMatch.title
+      };
+    },
+    [workerFetch, config.preferMode, propagateResolvedUrl]
+  );
+
+  const playQueueAt = useCallback(
+    async (queueList, startIndex = 0) => {
+      if (!queueList?.length || startIndex < 0 || startIndex >= queueList.length) return;
+      try {
+        const target = queueList[startIndex];
+        const readyTrack = await ensureTrackPlayable(target);
+        const updatedQueue = queueList.map((item, idx) => (idx === startIndex ? readyTrack : item));
+        setPlayerQueue(updatedQueue);
+        setPlayerIndex(startIndex);
+        setIsPlaying(true);
+      } catch (err) {
+        showToast(err.message || 'No se pudo reproducir la pista', 'error');
+      }
+    },
+    [ensureTrackPlayable, showToast]
+  );
+
+  const playSingleTrack = useCallback(
+    async (track) => {
+      await playQueueAt([track], 0);
+    },
+    [playQueueAt]
+  );
+
+  const playNext = useCallback(async () => {
+    if (!playerQueue.length) return;
+    const nextIdx = playerIndex + 1;
+    if (nextIdx < playerQueue.length) {
+      await playQueueAt(playerQueue, nextIdx);
+    } else if (loopQueue && playerQueue.length > 0) {
+      await playQueueAt(playerQueue, 0);
+    } else {
+      setIsPlaying(false);
+    }
+  }, [playerQueue, playerIndex, loopQueue, playQueueAt]);
+
+  const playPrev = useCallback(async () => {
+    if (!playerQueue.length) return;
+    const prevIdx = playerIndex > 0 ? playerIndex - 1 : 0;
+    await playQueueAt(playerQueue, prevIdx);
+  }, [playerQueue, playerIndex, playQueueAt]);
+
   const lockApp = useCallback(() => setIsUnlocked(false), []);
 
   const activeCrateObj =
@@ -461,6 +831,16 @@ export function AppProvider({ children }) {
     0
   );
 
+  const activeMyListObj =
+    myListsState.lists.find((l) => l.id === myListsState.activeListId) ||
+    myListsState.lists.find((l) => l.id === myListsState.defaultListId) ||
+    myListsState.lists[0];
+
+  const totalAllMyListsTracks = myListsState.lists.reduce(
+    (sum, l) => sum + (l.tracks?.length || 0),
+    0
+  );
+
   const totalConfiguredKeys = (workerKeyInfo.cfKeysCount || 0) + (config.extraYoutubeKeys?.length || 0);
   const estimatedDailyQuota = totalConfiguredKeys > 0 ? totalConfiguredKeys * 98 : 0;
 
@@ -471,6 +851,8 @@ export function AppProvider({ children }) {
         setTheme,
         mode,
         setMode,
+        wallpaper,
+        setWallpaper,
         config,
         setConfig,
         isUnlocked,
@@ -484,16 +866,27 @@ export function AppProvider({ children }) {
         quotaStats,
         estimatedDailyQuota,
         workerFetch,
+        propagateResolvedUrl,
         currentCollection,
         setCurrentCollection,
+        artistView,
+        setArtistView,
         loadingCollection,
         setLoadingCollection,
+        workspaceResetTick,
+        resetWorkspace,
+        confirmState,
+        askConfirm,
+        closeConfirm,
+        // Multi-Crate
         crate,
         activeCrateObj,
         crateState,
         totalAllCratesTracks,
         createCrate,
         renameCrate,
+        renamePackageInCrate,
+        renameTrackInCrate,
         deleteCrate,
         setDefaultCrate,
         setActiveViewCrateId,
@@ -503,12 +896,41 @@ export function AppProvider({ children }) {
         addPackageToCrate,
         removePackageFromCrate,
         clearCrate,
+        // Mis Listas
+        myListsState,
+        activeMyListObj,
+        totalAllMyListsTracks,
+        createMyList,
+        renameMyList,
+        renameTrackInMyList,
+        setDefaultMyList,
+        setActiveMyListId,
+        deleteMyList,
+        addTracksToMyList,
+        pendingListPayload,
+        setPendingListPayload,
+        requestAddToMyList,
+        removeTrackFromMyList,
+        clearMyList,
+        // Global Player Deck
+        playerQueue,
+        setPlayerQueue,
+        playerIndex,
+        isPlaying,
+        setIsPlaying,
+        autoAdvance,
+        setAutoAdvance,
+        loopQueue,
+        setLoopQueue,
+        playSingleTrack,
+        playQueueAt,
+        playNext,
+        playPrev,
+        // History & Toast
         history,
         setHistory,
         recordHistory,
         updateHistoryStatus,
-        previewTrack,
-        setPreviewTrack,
         toast,
         showToast
       }}
