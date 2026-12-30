@@ -6,6 +6,7 @@ import {
   PackageCheck,
   CarFront,
   History,
+  BarChart3,
   Settings,
   Lock,
   Radio,
@@ -47,6 +48,7 @@ export default function Header({ activeTab, onNavigate }) {
     { id: 'crate', label: 'Bandejas JD', Icon: PackageCheck, badge: totalAllCratesTracks },
     { id: 'caraudio', label: 'CarAudio USB', Icon: CarFront, badge: 0 },
     { id: 'history', label: 'Historial', Icon: History, badge: pendingHistory },
+    { id: 'dashboard', label: 'Dashboard', Icon: BarChart3, badge: 0 },
     { id: 'settings', label: 'Ajustes', Icon: Settings, badge: 0 }
   ];
 
@@ -98,7 +100,7 @@ export default function Header({ activeTab, onNavigate }) {
               Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full theme-surface opacity-75">
-              v2.1
+              v2.2
             </span>
           </div>
         </div>

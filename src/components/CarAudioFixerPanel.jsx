@@ -28,7 +28,7 @@ function formatBytes(bytes) {
 }
 
 export default function CarAudioFixerPanel() {
-  const { askConfirm, showToast } = useApp();
+  const { askConfirm, showToast, logCarAudioFix } = useApp();
 
   const [items, setItems] = useState([]);
   const [isProcessingBatch, setIsProcessingBatch] = useState(false);
@@ -161,6 +161,7 @@ export default function CarAudioFixerPanel() {
 
       const outName = computeOutputName(targetItem.file, index);
       const outUrl = URL.createObjectURL(blob);
+      logCarAudioFix(1);
 
       setItems((prev) =>
         prev.map((it) => {

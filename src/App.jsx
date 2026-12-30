@@ -10,6 +10,7 @@ import MyListsPanel from './components/MyListsPanel';
 import CrateTray from './components/CrateTray';
 import CarAudioFixerPanel from './components/CarAudioFixerPanel';
 import HistoryPanel from './components/HistoryPanel';
+import DashboardPanel from './components/DashboardPanel';
 import SettingsPanel from './components/SettingsPanel';
 import MiniPlayer from './components/MiniPlayer';
 import CrateChoiceModal from './components/CrateChoiceModal';
@@ -99,6 +100,7 @@ function MainShell() {
       {activeTab === 'history' && (
         <HistoryPanel onLoadIntoWorkspace={() => navigateSection('workspace', true)} />
       )}
+      {activeTab === 'dashboard' && <DashboardPanel onNavigate={navigateSection} />}
       {activeTab === 'settings' && <SettingsPanel />}
     </>
   );

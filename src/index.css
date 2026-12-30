@@ -552,3 +552,51 @@ body.has-custom-wallpaper .theme-card {
 .sonar-range:active::-moz-range-thumb {
   transform: scale(1.32);
 }
+
+
+/* Dashboard & Wrapped Cinematic Micro-Interactions */
+@keyframes kenBurnsSlow {
+  0% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.11) translate3d(-1.2%, -1%, 0);
+  }
+  100% {
+    transform: scale(1.04) translate3d(1%, -0.5%, 0);
+  }
+}
+
+@keyframes staggerSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes floatPulseGlow {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.06);
+  }
+}
+
+.animate-kenburns {
+  animation: kenBurnsSlow 18s ease-in-out infinite alternate;
+}
+
+.animate-stagger-up {
+  animation: staggerSlideUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-glow-pulse {
+  animation: floatPulseGlow 4.5s ease-in-out infinite;
+}

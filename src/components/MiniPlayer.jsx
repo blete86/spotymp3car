@@ -33,7 +33,8 @@ export default function MiniPlayer() {
     setLoopQueue,
     playNext,
     playPrev,
-    stopPlayback
+    stopPlayback,
+    addListeningMinutes
   } = useApp();
 
   const [showVideo, setShowVideo] = useState(false);
@@ -152,6 +153,15 @@ export default function MiniPlayer() {
     }, 350);
     return () => clearInterval(timer);
   }, [currentTrack, isSeeking]);
+
+  // Zero-API local listening time accumulator (+0.25 min every 15s while actually playing)
+  useEffect(() => {
+    if (!currentTrack || !isPlaying) return;
+    const t = setInterval(() => {
+      addListeningMinutes(0.25);
+    }, 15000);
+    return () => clearInterval(t);
+  }, [currentTrack, isPlaying, addListeningMinutes]);
 
   // ONLY RENDER WHEN PLAYBACK IS ACTIVE!
   if (!currentTrack) {

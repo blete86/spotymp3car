@@ -108,6 +108,47 @@ function parseExportifyCsv(rawText) {
   return tracks;
 }
 
+function SourceMiniBadge({ source = 'deezer' }) {
+  const s = String(source || 'deezer').toLowerCase();
+  if (s === 'spotify') {
+    return (
+      <span
+        title="Origen: Spotify"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 shrink-0"
+      >
+        <svg className="w-2.5 h-2.5 fill-current" viewBox="0 0 24 24">
+          <path d="M12 1C5.9 1 1 5.9 1 12s4.9 11 11 11 11-4.9 11-11S18.1 1 12 1zm5.1 15.9c-.2.3-.6.4-.9.2-2.5-1.5-5.7-1.9-9.4-1-.4.1-.7-.2-.8-.5-.1-.4.2-.7.5-.8 4.1-.9 7.6-.5 10.4 1.2.3.2.4.6.2.9zm1.3-3c-.3.4-.8.5-1.2.3-2.9-1.8-7.3-2.3-10.7-1.3-.5.1-1-.1-1.1-.6-.1-.5.1-1 .6-1.1 3.9-1.2 8.8-.6 12.1 1.5.4.2.5.8.3 1.2zm.1-3.1C15 8.7 9.3 8.5 6 9.5c-.6.2-1.2-.2-1.3-.7-.2-.6.2-1.2.7-1.3 3.8-1.2 10.1-.9 14.1 1.5.5.3.7 1 .4 1.5-.3.4-1 .6-1.4.3z" />
+        </svg>
+        <span>Spotify</span>
+      </span>
+    );
+  }
+  if (s === 'itunes') {
+    return (
+      <span
+        title="Origen: Apple Music / iTunes"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-500/15 text-rose-300 border border-rose-500/25 shrink-0"
+      >
+        <span>♫ iTunes</span>
+      </span>
+    );
+  }
+  return (
+    <span
+      title="Origen: Catálogo Deezer"
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-500/15 text-purple-300 border border-purple-500/25 shrink-0"
+    >
+      <svg className="w-2.5 h-2.5 fill-current" viewBox="0 0 24 24">
+        <rect x="2" y="13" width="3.5" height="8" rx="1" />
+        <rect x="7.5" y="8" width="3.5" height="13" rx="1" />
+        <rect x="13" y="4" width="3.5" height="17" rx="1" />
+        <rect x="18.5" y="10" width="3.5" height="11" rx="1" />
+      </svg>
+      <span>Deezer</span>
+    </span>
+  );
+}
+
 export default function SearchBar() {
   const {
     theme,
@@ -135,6 +176,8 @@ export default function SearchBar() {
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const [suggestions, setSuggestions] = useState(null);
+  const [exploreResults, setExploreResults] = useState(null);
+  const [exploreTab, setExploreTab] = useState('all');
   const [discSort, setDiscSort] = useState('date-desc');
   const [selectedSingleIds, setSelectedSingleIds] = useState([]);
   const [loadingSuggest, setLoadingSuggest] = useState(false);
@@ -155,6 +198,7 @@ export default function SearchBar() {
     if (workspaceResetTick > 0) {
       setQuery('');
       setSuggestions(null);
+      setExploreResults(null);
       setSelectedSingleIds([]);
       setShowDropdown(false);
     }
@@ -377,6 +421,7 @@ export default function SearchBar() {
     });
     setQuery('');
     setSuggestions(null);
+    setExploreResults(null);
     setArtistView(null);
     setCurrentCollection(null);
     setSelectedSingleIds([]);
@@ -445,6 +490,7 @@ export default function SearchBar() {
       discFilter
     });
 
+    setExploreResults(null);
     if (!keepArtistHeader) {
       setArtistView(null);
     }
@@ -508,6 +554,29 @@ export default function SearchBar() {
   };
 
   // Clicking any Album, EP, or Single inside an Artist's Discography (or Autocomplete) loads its tracks & switches into the Album/Single view!
+  // Click on any Playlist (Spotify or Deezer) from Typeahead Dropdown or Full Explore Results!
+  const handleSelectPlaylist = async (pl) => {
+    setLoadingResolve(true);
+    setLoadingCollection(true);
+    setShowDropdown(false);
+    setExploreResults(null);
+    try {
+      const data = await workerFetch(
+        `/api/catalog/playlist?id=${encodeURIComponent(pl.id)}&source=${encodeURIComponent(pl.source || 'deezer')}`
+      );
+      loadIntoWorkspace(data, false);
+      showToast(
+        `Playlist "${data.title}" cargada (${data.tracks?.length || 0} canciones)`,
+        'success'
+      );
+    } catch (err) {
+      showToast(`Error al abrir la playlist: ${err.message}`, 'error');
+    } finally {
+      setLoadingResolve(false);
+      setLoadingCollection(false);
+    }
+  };
+
   const handleSelectAlbum = async (album, fromArtistGrid = false) => {
     setLoadingResolve(true);
     setLoadingCollection(true);
@@ -776,17 +845,19 @@ export default function SearchBar() {
       return;
     }
 
-    setShowDropdown(true);
-    if (!suggestions) {
-      setLoadingSuggest(true);
-      try {
-        const data = await workerFetch(`/api/autocomplete?q=${encodeURIComponent(raw)}`);
-        setSuggestions(data);
-      } catch (err) {
-        showToast(err.message, 'error');
-      } finally {
-        setLoadingSuggest(false);
-      }
+    // Full Explore Search (Playlists + Albums + Songs + Artists) right on the canvas!
+    setShowDropdown(false);
+    setArtistView(null);
+    setCurrentCollection(null);
+    setLoadingResolve(true);
+    try {
+      const data = await workerFetch(`/api/autocomplete?q=${encodeURIComponent(raw)}&full=1`);
+      setExploreResults({ query: raw, ...data });
+      setExploreTab('all');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setLoadingResolve(false);
     }
   };
 
@@ -1169,9 +1240,9 @@ export default function SearchBar() {
           </button>
         </form>
 
-        {/* LIVE TYPEAHEAD DROPDOWN */}
+        {/* LIVE TYPEAHEAD DROPDOWN (Playlists + Artistas + Álbumes + Canciones) */}
         {showDropdown && (loadingSuggest || suggestions) && (
-          <div className="absolute left-0 right-0 top-full mt-3 rounded-3xl p-5 z-40 max-h-[74vh] overflow-y-auto theme-dropdown animate-menu-origin">
+          <div className="absolute left-0 right-0 top-full mt-3 rounded-3xl p-5 z-40 max-h-[76vh] overflow-y-auto theme-dropdown animate-menu-origin">
             {loadingSuggest && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4">
                 {[1, 2, 3, 4].map((n) => (
@@ -1185,6 +1256,68 @@ export default function SearchBar() {
 
             {!loadingSuggest && suggestions && (
               <div className="space-y-6">
+                {/* 1. PLAYLISTS / LISTAS ROW WITH ORIGIN MINI-BADGE & COMPACT SPOTIFY STATUS */}
+                {(suggestions.playlists?.length > 0 || suggestions.spotifyPlaylistStatus === 'limited') && (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider opacity-80">
+                        <ListMusic className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                        <span>Playlists / Listas</span>
+                      </div>
+
+                      {suggestions.spotifyPlaylistStatus === 'limited' && (
+                        <span
+                          title="Spotify restringe las búsquedas de texto anónimas sin cuenta conectada desde servidores; te mostramos listas completas equivalentes de Deezer (puedes seguir pegando cualquier URL de playlist de Spotify directamente)."
+                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono opacity-75 theme-surface cursor-help"
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                          <span>Spotify texto limitado · listas vía Deezer</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {suggestions.playlists?.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {suggestions.playlists.slice(0, 6).map((pl) => (
+                          <button
+                            key={`${pl.source}-${pl.id}`}
+                            type="button"
+                            onClick={() => handleSelectPlaylist(pl)}
+                            className="group flex items-center gap-3 p-2.5 rounded-2xl hover:bg-white/5 transition text-left"
+                          >
+                            {pl.cover ? (
+                              <img
+                                src={pl.cover}
+                                alt={pl.title}
+                                className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-lg group-hover:scale-105 transition-transform"
+                              />
+                            ) : (
+                              <div className="w-16 h-16 rounded-xl theme-surface flex items-center justify-center shrink-0">
+                                <ListMusic className="w-6 h-6 opacity-50" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-1.5">
+                                <SourceMiniBadge source={pl.source} />
+                                {pl.trackCount > 0 && (
+                                  <span className="text-[10px] font-mono opacity-65">
+                                    {pl.trackCount} pistas
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs sm:text-sm font-bold truncate">{pl.title}</p>
+                              <p className="text-[11px] truncate opacity-65">{pl.owner}</p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs opacity-60">Sin listas directas para este término.</p>
+                    )}
+                  </div>
+                )}
+
+                {/* 2. ARTISTAS ROW */}
                 {suggestions.artists?.length > 0 && (
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider opacity-70">
@@ -1197,20 +1330,20 @@ export default function SearchBar() {
                           key={art.id}
                           type="button"
                           onClick={() => handleSelectArtist(art)}
-                          className="group flex flex-col items-center p-3.5 rounded-2xl hover:bg-white/5 transition text-center"
+                          className="group flex flex-col items-center p-3 rounded-2xl hover:bg-white/5 transition text-center"
                         >
                           {art.picture ? (
                             <img
                               src={art.picture}
                               alt={art.name}
-                              className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover shadow-xl group-hover:scale-105 transition-transform duration-300"
+                              className="w-20 h-20 rounded-full object-cover shadow-xl group-hover:scale-105 transition-transform duration-300"
                             />
                           ) : (
-                            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full theme-surface flex items-center justify-center">
+                            <div className="w-20 h-20 rounded-full theme-surface flex items-center justify-center">
                               <User className="w-8 h-8 opacity-50" />
                             </div>
                           )}
-                          <p className="text-sm font-bold mt-2.5 truncate w-full">{art.name}</p>
+                          <p className="text-sm font-bold mt-2 truncate w-full">{art.name}</p>
                           <span
                             className="text-[11px] opacity-70 group-hover:opacity-100 mt-0.5"
                             style={{ color: 'var(--accent-primary)' }}
@@ -1223,6 +1356,7 @@ export default function SearchBar() {
                   </div>
                 )}
 
+                {/* 3. ÁLBUMES & CANCIONES */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                   <div className="lg:col-span-7 space-y-3">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider opacity-70">
@@ -1240,15 +1374,18 @@ export default function SearchBar() {
                           <img
                             src={alb.cover}
                             alt={alb.title}
-                            className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0 shadow-lg group-hover:scale-105 transition-transform"
+                            className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-lg group-hover:scale-105 transition-transform"
                           />
                           <div className="min-w-0 flex-1">
-                            <span
-                              className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-md theme-elevated"
-                              style={{ color: 'var(--accent-primary)' }}
-                            >
-                              {recordTypeLabel(alb.recordType)}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-md theme-elevated"
+                                style={{ color: 'var(--accent-primary)' }}
+                              >
+                                {recordTypeLabel(alb.recordType)}
+                              </span>
+                              <SourceMiniBadge source={alb.source} />
+                            </div>
                             <p className="text-sm font-bold truncate mt-1">{alb.title}</p>
                             <p className="text-xs truncate opacity-70">{alb.artist}</p>
                           </div>
@@ -1291,6 +1428,235 @@ export default function SearchBar() {
           </div>
         )}
       </div>
+
+      {/* FULL EXPLORE RESULTS CANVAS (Shown when pressing Enter / Explorar on e.g. "flamenco pop") */}
+      {exploreResults && !artistView && !currentCollection && (
+        <section className="space-y-6 animate-reveal">
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b"
+            style={{ borderColor: 'var(--border-color)' }}
+          >
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold">
+                Resultados para &ldquo;{exploreResults.query}&rdquo;
+              </h2>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                <p className="text-xs opacity-70">
+                  Elige cualquier playlist, álbum, canción o artista para abrir todas sus pistas.
+                </p>
+                {exploreResults.spotifyPlaylistStatus === 'limited' && (
+                  <span
+                    title="Spotify limita búsquedas por texto sin cuenta iniciada desde servidores; mostrando playlists completas vía Deezer (las URLs pegadas de Spotify siguen funcionando directo)."
+                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono theme-surface opacity-80 cursor-help"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    <span>Spotify texto sin sesión limitado · listas vía Deezer</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setExploreResults(null)}
+              className="px-3.5 py-1.5 rounded-full text-xs font-semibold theme-surface opacity-80 hover:opacity-100"
+            >
+              ✕ Cerrar resultados
+            </button>
+          </div>
+
+          {/* Filter Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'all', label: 'Todo' },
+              { id: 'playlists', label: `Playlists / Listas (${exploreResults.playlists?.length || 0})` },
+              { id: 'albums', label: `Álbumes (${exploreResults.albums?.length || 0})` },
+              { id: 'tracks', label: `Canciones (${exploreResults.tracks?.length || 0})` },
+              { id: 'artists', label: `Artistas (${exploreResults.artists?.length || 0})` }
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setExploreTab(t.id)}
+                className={`px-4 py-2 rounded-full text-xs font-bold transition-all ${
+                  exploreTab === t.id
+                    ? 'theme-btn-primary animate-elastic shadow-md'
+                    : 'theme-surface opacity-75 hover:opacity-100'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Playlists Grid */}
+          {(exploreTab === 'all' || exploreTab === 'playlists') &&
+            exploreResults.playlists?.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider opacity-80 flex items-center gap-2">
+                  <ListMusic className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                  <span>Playlists y Listas</span>
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                  {exploreResults.playlists.map((pl) => (
+                    <button
+                      key={`${pl.source}-${pl.id}`}
+                      type="button"
+                      onClick={() => handleSelectPlaylist(pl)}
+                      className="group text-left space-y-2 transition-transform duration-300 hover:-translate-y-1"
+                    >
+                      <div className="relative aspect-square w-full rounded-2xl overflow-hidden shadow-lg bg-black/20">
+                        {pl.cover ? (
+                          <img
+                            src={pl.cover}
+                            alt={pl.title}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center theme-surface">
+                            <ListMusic className="w-10 h-10 opacity-40" />
+                          </div>
+                        )}
+                        <div className="absolute top-2 left-2">
+                          <SourceMiniBadge source={pl.source} />
+                        </div>
+                        <div
+                          className="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full flex items-center justify-center shadow-xl opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 accent-gradient-bg"
+                          style={{
+                            backgroundColor: 'var(--accent-primary)',
+                            color: 'var(--accent-on-primary)'
+                          }}
+                        >
+                          <Play className="w-4 h-4 fill-current ml-0.5" />
+                        </div>
+                      </div>
+                      <div>
+                        <p className="font-bold text-xs sm:text-sm line-clamp-2 group-hover:underline">
+                          {pl.title}
+                        </p>
+                        <p className="text-[11px] opacity-65 truncate">
+                          {pl.owner} {pl.trackCount ? `· ${pl.trackCount} pistas` : ''}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+          {/* Artists Grid */}
+          {(exploreTab === 'all' || exploreTab === 'artists') &&
+            exploreResults.artists?.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider opacity-80 flex items-center gap-2">
+                  <User className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                  <span>Artistas</span>
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-4">
+                  {exploreResults.artists.map((art) => (
+                    <button
+                      key={art.id}
+                      type="button"
+                      onClick={() => handleSelectArtist(art)}
+                      className="group flex flex-col items-center p-3 rounded-2xl theme-surface hover:scale-[1.02] transition text-center"
+                    >
+                      {art.picture ? (
+                        <img
+                          src={art.picture}
+                          alt={art.name}
+                          loading="lazy"
+                          className="w-24 h-24 rounded-full object-cover shadow-xl"
+                        />
+                      ) : (
+                        <div className="w-24 h-24 rounded-full theme-elevated flex items-center justify-center">
+                          <User className="w-8 h-8 opacity-50" />
+                        </div>
+                      )}
+                      <p className="text-xs sm:text-sm font-bold mt-2.5 truncate w-full">{art.name}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+          {/* Albums Grid */}
+          {(exploreTab === 'all' || exploreTab === 'albums') &&
+            exploreResults.albums?.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider opacity-80 flex items-center gap-2">
+                  <Disc className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                  <span>Álbumes y Singles</span>
+                </h3>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                  {exploreResults.albums.map((alb) => (
+                    <button
+                      key={alb.id}
+                      type="button"
+                      onClick={() => handleSelectAlbum(alb, false)}
+                      className="group text-left space-y-2 transition-transform duration-300 hover:-translate-y-1"
+                    >
+                      <div className="relative aspect-square w-full rounded-2xl overflow-hidden shadow-lg bg-black/20">
+                        <img
+                          src={alb.cover}
+                          alt={alb.title}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                        <div className="absolute top-2 left-2">
+                          <SourceMiniBadge source={alb.source} />
+                        </div>
+                      </div>
+                      <div>
+                        <p className="font-bold text-xs sm:text-sm line-clamp-2 group-hover:underline">
+                          {alb.title}
+                        </p>
+                        <p className="text-[11px] opacity-65 truncate">{alb.artist}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+          {/* Songs List */}
+          {(exploreTab === 'all' || exploreTab === 'tracks') &&
+            exploreResults.tracks?.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider opacity-80 flex items-center gap-2">
+                  <Music2 className="w-4 h-4 text-sky-400" />
+                  <span>Canciones</span>
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {exploreResults.tracks.map((trk) => (
+                    <button
+                      key={trk.id}
+                      type="button"
+                      onClick={() => handleSelectTrack(trk)}
+                      className="flex items-center justify-between gap-3 p-2.5 rounded-2xl theme-surface hover:opacity-95 text-left transition"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={trk.cover}
+                          alt={trk.title}
+                          loading="lazy"
+                          className="w-12 h-12 rounded-xl object-cover shrink-0 shadow"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-bold truncate">{trk.title}</p>
+                          <p className="text-[11px] opacity-65 truncate">
+                            {trk.artist} {trk.durationMs ? `• ${formatSec(trk.durationMs)}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <SourceMiniBadge source={trk.source} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+        </section>
+      )}
 
       {/* ARTIST TABS & UNIFIED HEADER (Zero duplication: full round Playlist-sized Artist Header lives in TrackList on PlayList tab, and right here when browsing Discography Grid!) */}
       {artistView && (

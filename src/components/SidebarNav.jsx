@@ -6,6 +6,7 @@ import {
   ListMusic,
   CarFront,
   History,
+  BarChart3,
   Settings,
   Lock,
   Cpu,
@@ -54,6 +55,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
     { id: 'crate', label: 'Bandejas JD', Icon: PackageCheck, badge: totalAllCratesTracks },
     { id: 'caraudio', label: 'CarAudio USB', Icon: CarFront, badge: 0 },
     { id: 'history', label: 'Historial', Icon: History, badge: pendingHistory },
+    { id: 'dashboard', label: 'Dashboard', Icon: BarChart3, badge: 0 },
     { id: 'settings', label: 'Ajustes & APIs', Icon: Settings, badge: 0 }
   ];
 
@@ -101,7 +103,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
               <span className="font-extrabold text-lg tracking-tight block leading-none">
                 Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
               </span>
-              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v2.1</span>
+              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v2.2</span>
             </div>
           </div>
 

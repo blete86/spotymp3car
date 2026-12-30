@@ -9,18 +9,26 @@ Aplicación web progresiva (**PWA**) 100 % alojada en **GitHub Pages**, respalda
 ### A. Publicar o actualizar Frontend en GitHub Pages
 1. En tu repositorio de GitHub verifica en **Settings → Pages → Source** que esté seleccionado **GitHub Actions**.
 2. Abre **github.dev** pulsando `.` en tu repositorio.
-3. Descomprime `sonarsync_project_v2.1.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
+3. Descomprime `sonarsync_project_v2.2.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
 4. Haz **Commit & Push**. En ~45 segundos GitHub Actions publicará la nueva versión.
 
 ### B. Actualizar Backend en Cloudflare Worker
 1. Entra en `dash.cloudflare.com` → **Workers & Pages** → tu Worker → **Edit code**.
-2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.1) y pulsa **Deploy**.
+2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.2) y pulsa **Deploy**.
 
 ---
 
 ## Historial Autoincremental de Revisiones (Changelog Acumulativo)
 
-* **v2.1 (Actual) — Cabecera Unificada de Artista con Foto Redonda del Tamaño de Playlist y Caché No-Bloqueante de Imágenes (0 ms):**
+* **v2.2 (Actual) — Dashboard Musical + Presentación Animada SonarSync Wrapped y Búsqueda Híbrida de Playlists con Insignia de Origen:**
+  - **Nueva Sección `Dashboard` (ubicada justo antes de *Ajustes*) + `SonarSync Wrapped` Lanzable con Botón Magnético:**
+    - Panel editorial sin recuadros genéricos con contadores animados por inercia física (*Spring Counters*), curva suave SVG de actividad de los últimos 14 días, embudo de colección (*Descubiertas → Mis Listas → Bandejas JD → CarAudio USB*), pestañas deslizantes y botón magnético 3D que abre la experiencia **SonarSync Wrapped**.
+    - **Presentación Animada `SonarSync Wrapped` (`WrappedModal.jsx`):** Historia interactiva de 5 capítulos con fondos fotográficos realistas animados (*Ken-Burns zoom*), barras superiores de progreso tipo *Stories*, opción de hacer sonar tu canción #1 de fondo y descarga directa de tu **Tarjeta Resumen Wrapped en `.PNG`** generada en Canvas 100 % en local.
+    - **Telemetría Musical 100 % Local (`0 tokens`, `0 cuota API`, `< 10 KB`):** Contabiliza escuchas, minutos reproducidos, franja horaria favorita y MP3 reparados en *CarAudio USB* directamente en navegador sin llamadas externas.
+  - **Búsqueda de Playlists / Listas por Texto (`"flamenco pop"`, etc.) con Icono de Origen (`Spotify` / `Deezer`):**
+    - Tanto el desplegable en vivo (*Live Typeahead*) como la vista completa al pulsar **Explorar** incluyen ahora **Playlists / Listas** junto a *Artistas*, *Álbumes* y *Canciones*.
+    - Cada playlist muestra un micro-icono indicando su origen (**Spotify** en verde o **Deezer** en púrpura, con carga de hasta 500 pistas por playlist en `/api/catalog/playlist`). Cuando Spotify limita las búsquedas por texto sin sesión desde servidores, se indica con una cápsula discreta en la misma línea sin ocupar espacio extra.
+* **v2.1 — Cabecera Unificada de Artista con Foto Redonda del Tamaño de Playlist y Caché No-Bloqueante de Imágenes (0 ms):**
   - **Cabecera de Artista Idéntica en Estructura a la de Playlist con Imagen Redonda (`w-36` / `w-48`):** Al explorar un artista, la cabecera muestra a la izquierda su imagen **siempre circular (`rounded-full`)** exactamente con el mismo tamaño (`144px / 192px`) que la portada cuadrada redondeada de las playlists, acompañada de la insignia **`PERFIL DE ARTISTA`**, el nombre del artista, la línea **`X éxitos en PlayList • XXX publicaciones en discografía`**, el estado de selección y a la derecha el bloque `2×2` de acciones (*Escuchar*, *Buscar Enlaces YouTube*, *A Mis Listas...*, *A Bandeja JD...*), eliminando la cabecera superior duplicada.
   - **Aparición Instantánea de Canciones/Playlists e Imágenes Cacheadas sin Bloqueo:**
     - Desacoplada en `worker/worker.js` la paginación de discografía respecto a la carga inicial de canciones de artista y añadida caché KV rápida (`spres:v21` y `disc:v21`), logrando que el listado de canciones aparezca al instante y el contador/rejilla de discografía se complete en segundo plano sin frenar la lista.

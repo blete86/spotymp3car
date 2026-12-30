@@ -33,6 +33,7 @@ const STORAGE_KEYS = {
   SIDEBAR_GLASS: 'sonarsync_sidebar_glass_v1',
   THEME_COLORS: 'sonarsync_theme_colors_v1',
   COVER_URL_CACHE: 'sonarsync_cover_urls_v1',
+  USER_STATS: 'sonarsync_user_stats_v1',
   QUOTA: 'sonarsync_quota_v3'
 };
 
@@ -556,6 +557,139 @@ export function AppProvider({ children }) {
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [loopQueue, setLoopQueue] = useState(false);
 
+  // Zero-API, Ultra-Lightweight Local Musical Telemetry (~4-10 KB max, 0 tokens, 0 API quota!)
+  const [userStats, setUserStats] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.USER_STATS));
+      if (saved && typeof saved === 'object') {
+        return {
+          totalPlays: Number(saved.totalPlays) || 0,
+          totalMinutesListened: Number(saved.totalMinutesListened) || 0,
+          carAudioFixedCount: Number(saved.carAudioFixedCount) || 0,
+          hourlyActivity:
+            Array.isArray(saved.hourlyActivity) && saved.hourlyActivity.length === 24
+              ? saved.hourlyActivity
+              : new Array(24).fill(0),
+          dailyActivity: saved.dailyActivity || {},
+          trackPlayMap: saved.trackPlayMap || {}
+        };
+      }
+    } catch {}
+    return {
+      totalPlays: 0,
+      totalMinutesListened: 0,
+      carAudioFixedCount: 0,
+      hourlyActivity: new Array(24).fill(0),
+      dailyActivity: {},
+      trackPlayMap: {}
+    };
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.USER_STATS, JSON.stringify(userStats));
+      idbSet(STORAGE_KEYS.USER_STATS, userStats);
+    } catch {}
+  }, [userStats]);
+
+  const bumpDailyStat = useCallback((field, amount = 1) => {
+    const day = todayKey();
+    const hr = new Date().getHours();
+    setUserStats((prev) => {
+      const nextDaily = { ...prev.dailyActivity };
+      const curDay = nextDaily[day] || { searches: 0, plays: 0, jdSent: 0, carFixed: 0 };
+      nextDaily[day] = {
+        ...curDay,
+        [field]: (Number(curDay[field]) || 0) + amount
+      };
+      // Trim dailyActivity to last 21 days so it stays <1 KB forever
+      const sortedDays = Object.keys(nextDaily).sort();
+      if (sortedDays.length > 21) {
+        for (const oldD of sortedDays.slice(0, sortedDays.length - 21)) {
+          delete nextDaily[oldD];
+        }
+      }
+      const nextHourly = [...prev.hourlyActivity];
+      nextHourly[hr] = (nextHourly[hr] || 0) + 1;
+
+      return {
+        ...prev,
+        hourlyActivity: nextHourly,
+        dailyActivity: nextDaily,
+        ...(field === 'carFixed'
+          ? { carAudioFixedCount: (prev.carAudioFixedCount || 0) + amount }
+          : {})
+      };
+    });
+  }, []);
+
+  const logLocalPlay = useCallback((track) => {
+    if (!track?.title) return;
+    const day = todayKey();
+    const hr = new Date().getHours();
+    const key = `${(track.artist || '').toLowerCase().trim()}::${track.title.toLowerCase().trim()}`;
+
+    setUserStats((prev) => {
+      const nextHourly = [...prev.hourlyActivity];
+      nextHourly[hr] = (nextHourly[hr] || 0) + 1;
+
+      const nextDaily = { ...prev.dailyActivity };
+      const curDay = nextDaily[day] || { searches: 0, plays: 0, jdSent: 0, carFixed: 0 };
+      nextDaily[day] = { ...curDay, plays: (curDay.plays || 0) + 1 };
+
+      const nextMap = { ...prev.trackPlayMap };
+      const existing = nextMap[key] || {
+        title: track.title,
+        artist: track.artist || 'Artista',
+        cover: track.cover || '',
+        plays: 0
+      };
+      nextMap[key] = {
+        ...existing,
+        cover: track.cover || existing.cover || '',
+        plays: (existing.plays || 0) + 1,
+        lastPlayed: Date.now()
+      };
+
+      // Auto-prune trackPlayMap to top 100 tracks so storage stays tiny (<8 KB)
+      const entries = Object.entries(nextMap);
+      if (entries.length > 100) {
+        entries.sort((a, b) => (b[1].plays || 0) - (a[1].plays || 0));
+        const pruned = {};
+        for (const [k, v] of entries.slice(0, 100)) pruned[k] = v;
+        return {
+          ...prev,
+          totalPlays: (prev.totalPlays || 0) + 1,
+          hourlyActivity: nextHourly,
+          dailyActivity: nextDaily,
+          trackPlayMap: pruned
+        };
+      }
+
+      return {
+        ...prev,
+        totalPlays: (prev.totalPlays || 0) + 1,
+        hourlyActivity: nextHourly,
+        dailyActivity: nextDaily,
+        trackPlayMap: nextMap
+      };
+    });
+  }, []);
+
+  const addListeningMinutes = useCallback((mins = 0.25) => {
+    setUserStats((prev) => ({
+      ...prev,
+      totalMinutesListened: Math.round(((prev.totalMinutesListened || 0) + mins) * 100) / 100
+    }));
+  }, []);
+
+  const logCarAudioFix = useCallback(
+    (count = 1) => {
+      bumpDailyStat('carFixed', count);
+    },
+    [bumpDailyStat]
+  );
+
   const [history, setHistory] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(STORAGE_KEYS.HISTORY)) || [];
@@ -613,6 +747,7 @@ export function AppProvider({ children }) {
           const idbPl = await idbGet(STORAGE_KEYS.PLAYLISTS);
           if (idbPl?.lists?.length) setMyListsState(idbPl);
         }
+        if (!localStorage.getItem(STORAGE_KEYS.USER_STATS)) { const idbSt = await idbGet(STORAGE_KEYS.USER_STATS); if (idbSt) setUserStats((p) => ({ ...p, ...idbSt })); }
         if (!localStorage.getItem(STORAGE_KEYS.HISTORY)) {
           const idbHi = await idbGet(STORAGE_KEYS.HISTORY);
           if (Array.isArray(idbHi) && idbHi.length) setHistory(idbHi);
@@ -843,7 +978,8 @@ export function AppProvider({ children }) {
           themeColorsMap,
           crateState,
           myListsState,
-          history: history.slice(0, 80)
+          history: history.slice(0, 80),
+          userStats
         };
 
         await Promise.all([
@@ -1028,6 +1164,7 @@ export function AppProvider({ children }) {
   }, []);
 
   const recordHistory = useCallback((entry) => {
+    if (entry.status === 'searched') bumpDailyStat('searches', 1);
     setHistory((prev) => {
       const existingIdx = prev.findIndex((h) => h.id === entry.id);
       const updatedItem = {
@@ -1045,6 +1182,7 @@ export function AppProvider({ children }) {
   }, []);
 
   const updateHistoryStatus = useCallback((ids, newStatus) => {
+    if (newStatus === 'sent') bumpDailyStat('jdSent', Array.isArray(ids) ? ids.length : 1);
     const idSet = new Set(Array.isArray(ids) ? ids : [ids]);
     setHistory((prev) =>
       prev.map((item) => (idSet.has(item.id) ? { ...item, status: newStatus, timestamp: Date.now() } : item))
@@ -1416,11 +1554,12 @@ export function AppProvider({ children }) {
         setPlayerQueue(updatedQueue);
         setPlayerIndex(startIndex);
         setIsPlaying(true);
+        logLocalPlay(readyTrack);
       } catch (err) {
         showToast(err.message || 'No se pudo reproducir la pista', 'error');
       }
     },
-    [ensureTrackPlayable, showToast]
+    [ensureTrackPlayable, showToast, logLocalPlay]
   );
 
   const playSingleTrack = useCallback(
@@ -1494,6 +1633,7 @@ export function AppProvider({ children }) {
       crateState,
       myListsState,
       history,
+      userStats,
       quotaStats
     };
     const dateTag = new Date().toISOString().slice(0, 10);
@@ -1543,6 +1683,7 @@ export function AppProvider({ children }) {
       if (parsed.crateState?.crates?.length) setCrateState(parsed.crateState);
       if (parsed.myListsState?.lists?.length) setMyListsState(parsed.myListsState);
       if (Array.isArray(parsed.history)) setHistory(parsed.history);
+      if (parsed.userStats && typeof parsed.userStats === 'object') setUserStats((prev) => ({ ...prev, ...parsed.userStats }));
       await refreshStorageTelemetry();
       showToast('Configuración, fondos, listas y bandejas importadas', 'success');
     },
@@ -1689,6 +1830,9 @@ export function AppProvider({ children }) {
         cleanTemporaryData,
         exportFullBackupJson,
         importFullBackupJson,
+        userStats,
+        addListeningMinutes,
+        logCarAudioFix,
         history,
         setHistory,
         recordHistory,
