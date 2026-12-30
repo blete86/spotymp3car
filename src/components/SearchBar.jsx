@@ -412,7 +412,16 @@ export default function SearchBar() {
               onFocus={() => {
                 if (suggestions || artistAlbums) setShowDropdown(true);
               }}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setQuery(v);
+                if (!v.trim()) {
+                  setSuggestions(null);
+                  setArtistAlbums(null);
+                  setCurrentCollection(null);
+                  setShowDropdown(false);
+                }
+              }}
               placeholder="Ej: Daft Punk Discovery, Pink Floyd, o pega https://open.spotify.com/album/..."
               className="w-full pl-12 pr-10 py-3.5 sm:py-4 rounded-2xl text-sm sm:text-base theme-surface focus:outline-none focus:ring-2 transition"
               style={{ '--tw-ring-color': 'var(--accent-primary)' }}
@@ -425,6 +434,7 @@ export default function SearchBar() {
                   setQuery('');
                   setSuggestions(null);
                   setArtistAlbums(null);
+                  setCurrentCollection(null);
                 }}
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-lg opacity-60 hover:opacity-100"
               >

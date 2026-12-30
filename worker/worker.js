@@ -357,47 +357,64 @@ async function handleAlbumLookup(id, source) {
 }
 
 async function handleArtistDiscography(id, name = '') {
+  const seen = new Set();
+  const albums = [];
+
   try {
     if (id) {
-      const data = await safeFetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=35`);
-      if (data.data && data.data.length > 0) {
-        return {
-          albums: data.data.map((a) => ({
-            id: String(a.id),
-            title: a.title,
-            year: a.release_date ? a.release_date.slice(0, 4) : '',
-            cover: a.cover_medium || a.cover || '',
-            recordType: a.record_type || 'album',
-            source: 'deezer'
-          }))
-        };
+      let index = 0;
+      const pageSize = 100;
+      while (index < 600) {
+        const data = await safeFetchJson(
+          `https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=${pageSize}&index=${index}`
+        );
+        const batch = data.data || [];
+        for (const a of batch) {
+          const key = `dz-${a.id}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            albums.push({
+              id: String(a.id),
+              title: a.title,
+              year: a.release_date ? a.release_date.slice(0, 4) : '',
+              cover: a.cover_medium || a.cover || '',
+              recordType: a.record_type || 'album',
+              source: 'deezer'
+            });
+          }
+        }
+        if (batch.length < pageSize || !data.next) break;
+        index += pageSize;
       }
     }
   } catch {
-    // Fallback to iTunes artist albums lookup by name
+    // Fallback to iTunes/MusicBrainz
   }
 
   if (name) {
     try {
       const itData = await safeFetchJson(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=album&limit=25`
+        `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=album&limit=100`
       );
-      return {
-        albums: (itData.results || []).map((a) => ({
-          id: String(a.collectionId),
-          title: a.collectionName,
-          year: a.releaseDate ? a.releaseDate.slice(0, 4) : '',
-          cover: (a.artworkUrl100 || '').replace('100x100', '300x300'),
-          recordType: 'album',
-          source: 'itunes'
-        }))
-      };
-    } catch {
-      return { albums: [] };
-    }
+      for (const a of itData.results || []) {
+        const normTitle = `${(a.collectionName || '').toLowerCase()}::${(a.releaseDate || '').slice(0, 4)}`;
+        if (!seen.has(normTitle)) {
+          seen.add(normTitle);
+          albums.push({
+            id: String(a.collectionId),
+            title: a.collectionName,
+            year: a.releaseDate ? a.releaseDate.slice(0, 4) : '',
+            cover: (a.artworkUrl100 || '').replace('100x100', '300x300'),
+            recordType: 'album',
+            source: 'itunes'
+          });
+        }
+      }
+    } catch {}
   }
 
-  return { albums: [] };
+  albums.sort((a, b) => (b.year || '0000').localeCompare(a.year || '0000'));
+  return { albums };
 }
 
 /* ============================================================================
@@ -573,19 +590,26 @@ async function smartMatchYouTube(trackReq, env, extraKeys = [], customPiped = []
   let apiPointUsed = false;
 
   // Step 1: Official YouTube Data API v3 (Server key + rotating extra client keys)
-  const allYtKeys = [env.YOUTUBE_API_KEY, ...extraKeys].map((k) => (k || '').trim()).filter(Boolean);
+  const envKeys = (env.YOUTUBE_API_KEY || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean)
+    .map((key, i) => ({ key, label: `CF_KEY#${i + 1}` }));
+  const clientKeys = extraKeys.map((key, i) => ({ key, label: `EXTRA#${i + 1}` }));
+  const allYtKeys = [...envKeys, ...clientKeys];
+  let keyUsed = 'NO_API_KEY';
 
-  for (const apiKey of allYtKeys) {
+  for (const entry of allYtKeys) {
     try {
-      const apiItems = await searchViaYouTubeDataApi(searchQuery, apiKey);
+      const apiItems = await searchViaYouTubeDataApi(searchQuery, entry.key);
       if (apiItems.length > 0) {
         candidates = apiItems;
         engineUsed = 'YouTube Data API v3';
+        keyUsed = entry.label;
         apiPointUsed = true;
         break;
       }
     } catch {
-      // Quota 403 or key invalid -> automatically cascade to next key or internal engine!
       continue;
     }
   }
@@ -633,6 +657,7 @@ async function smartMatchYouTube(trackReq, env, extraKeys = [], customPiped = []
     bestMatch: ranked[0],
     alternatives: ranked.slice(1, 4),
     engineUsed,
+    keyUsed,
     apiPointUsed,
     cacheHit: false
   };

@@ -1,20 +1,25 @@
 export const THEMES = [
   {
-    id: 'obsidian',
-    name: 'Obsidian Cyber',
-    badge: '#00F59B',
-    description: 'Oscuro profundo con cristal y neón sonar'
+    id: 'broadcast',
+    name: 'Editorial Broadcast',
+    badge: '#F59E0B',
+    description: 'Cartelera musical con filetes tipográficos y bloques abiertos'
   },
   {
-    id: 'minimal',
-    name: 'Minimal Studio',
-    badge: '#E2E8F0',
-    description: 'Gris carbón mate técnico estilo estudio'
+    id: 'rail',
+    name: 'Streaming Rail',
+    badge: '#22D3EE',
+    description: 'Carriles horizontales y listas limpias sin recuadros cerrados'
   },
   {
-    id: 'daylight',
-    name: 'Daylight Hi-Fi',
-    badge: '#FF6B35',
-    description: 'Crema cálido analógico de alto contraste'
+    id: 'stage',
+    name: 'Kinetic Stage',
+    badge: '#FB7185',
+    description: 'Escenario cinético con movimiento físico y acento vivo'
   }
+];
+
+export const MODES = [
+  { id: 'dark', label: 'Oscuro' },
+  { id: 'light', label: 'Claro' }
 ];

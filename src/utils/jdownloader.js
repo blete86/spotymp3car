@@ -71,7 +71,7 @@ export async function sendClickNLoad2(packages) {
  * Supports CD track numbering (01 - Artist - Title), custom folder/package per album, autoStart
  */
 export function buildCrawljobContent(packages, options = {}) {
-  const { cdNumbering = true, autoStart = true, audioOnlyHint = false } = options;
+  const { cdNumbering = true, autoStart = true, jdMediaMode = 'all' } = options;
   const blocks = [];
 
   for (const pkg of packages) {
@@ -82,10 +82,12 @@ export function buildCrawljobContent(packages, options = {}) {
         ? `${formatTrackNumber(track.trackNumber || idx + 1)} - `
         : '';
       const cleanName = sanitizeFilename(`${numPrefix}${track.artist} - ${track.title}`);
+      const extHint = jdMediaMode === 'audio' ? '.m4a' : '';
       const lines = [
         `text=${track.url}`,
         `packageName=${pkgName}`,
-        `filename=${cleanName}${audioOnlyHint ? '.m4a' : ''}`,
+        `filename=${cleanName}${extHint}`,
+        `downloadFolder=${pkgName}`,
         `autoStart=${autoStart ? 'TRUE' : 'FALSE'}`,
         `autoConfirm=${autoStart ? 'TRUE' : 'FALSE'}`,
         `enabled=TRUE`

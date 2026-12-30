@@ -7,7 +7,9 @@ const STORAGE_KEYS = {
   CONFIG: 'sonarsync_config_v1',
   CRATE: 'sonarsync_crate_v1',
   HISTORY: 'sonarsync_history_v1',
-  THEME: 'sonarsync_theme_v1'
+  THEME: 'sonarsync_theme_v2',
+  MODE: 'sonarsync_mode_v2',
+  QUOTA: 'sonarsync_quota_v2'
 };
 
 const DEFAULT_CONFIG = {
@@ -20,19 +22,25 @@ const DEFAULT_CONFIG = {
     'https://api.piped.private.coffee'
   ],
   preferMode: 'audio', // 'audio' | 'video'
+  jdMediaMode: 'all', // 'all' | 'audio' | 'video' | 'no-images'
   cleanStudioFilter: true,
   cdNumbering: true,
   autoStartJD: true
 };
 
-// Detect noisy bonus/live/commentary tracks when Clean Studio CD filter is active
+function todayKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
 export function isNoisyBonusTrack(title = '') {
   const pattern = /\b(commentary|track by track|voice memo|interview|live at|live from|live in|karaoke|instrumental version|sped up|slowed|reverb)\b/i;
   return pattern.test(title);
 }
 
 export function AppProvider({ children }) {
-  const [theme, setTheme] = useState(() => localStorage.getItem(STORAGE_KEYS.THEME) || 'obsidian');
+  const [theme, setTheme] = useState(() => localStorage.getItem(STORAGE_KEYS.THEME) || 'broadcast');
+  const [mode, setMode] = useState(() => localStorage.getItem(STORAGE_KEYS.MODE) || 'dark');
+
   const [config, setConfig] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.CONFIG));
@@ -45,15 +53,31 @@ export function AppProvider({ children }) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
   const [jdOnline, setJdOnline] = useState(false);
-  const [quotaStats, setQuotaStats] = useState({
-    apiCallsToday: 0,
-    cacheHits: 0,
-    activeEngine: 'YouTube API / Smart Cascade'
+
+  const [quotaStats, setQuotaStats] = useState(() => {
+    const today = todayKey();
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.QUOTA));
+      if (saved && saved.date === today) {
+        return {
+          date: today,
+          apiCallsToday: saved.apiCallsToday || 0,
+          cacheHits: saved.cacheHits || 0,
+          activeEngine: saved.activeEngine || 'YouTube API / Cascada',
+          activeKeyLabel: saved.activeKeyLabel || 'Sin uso aún'
+        };
+      }
+    } catch {}
+    return {
+      date: today,
+      apiCallsToday: 0,
+      cacheHits: 0,
+      activeEngine: 'YouTube API / Cascada',
+      activeKeyLabel: 'Sin uso aún'
+    };
   });
 
-  // Active workspace album/playlist/search result
   const [currentCollection, setCurrentCollection] = useState(null);
-  // Multi-Album Crate (cart ready for JDownloader)
   const [crate, setCrate] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(STORAGE_KEYS.CRATE)) || [];
@@ -62,7 +86,6 @@ export function AppProvider({ children }) {
     }
   });
 
-  // History with statuses: 'searched' | 'pending' | 'sent'
   const [history, setHistory] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(STORAGE_KEYS.HISTORY)) || [];
@@ -71,7 +94,6 @@ export function AppProvider({ children }) {
     }
   });
 
-  // Floating MiniPlayer track
   const [previewTrack, setPreviewTrack] = useState(null);
   const [toast, setToast] = useState(null);
 
@@ -88,6 +110,11 @@ export function AppProvider({ children }) {
   }, [theme]);
 
   useEffect(() => {
+    document.documentElement.setAttribute('data-mode', mode);
+    localStorage.setItem(STORAGE_KEYS.MODE, mode);
+  }, [mode]);
+
+  useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(config));
   }, [config]);
 
@@ -99,7 +126,34 @@ export function AppProvider({ children }) {
     localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history));
   }, [history]);
 
-  // Periodic JDownloader localhost status check
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.QUOTA, JSON.stringify(quotaStats));
+  }, [quotaStats]);
+
+  // Subtle scroll-velocity tilt CSS variable (non-AI physical motion)
+  useEffect(() => {
+    let lastY = window.scrollY;
+    let rafId = null;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        const dy = window.scrollY - lastY;
+        lastY = window.scrollY;
+        const tilt = Math.max(-0.6, Math.min(0.6, dy * 0.015));
+        document.documentElement.style.setProperty('--scroll-tilt', `${tilt.toFixed(2)}deg`);
+        setTimeout(() => {
+          document.documentElement.style.setProperty('--scroll-tilt', '0deg');
+        }, 160);
+        rafId = null;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, []);
+
   const refreshJDStatus = useCallback(async () => {
     const alive = await checkJDownloaderLocal();
     setJdOnline(alive);
@@ -112,7 +166,6 @@ export function AppProvider({ children }) {
     return () => clearInterval(interval);
   }, [refreshJDStatus]);
 
-  // Verify Worker URL + Master Key
   const verifyUnlock = useCallback(async (workerUrl, accessKey) => {
     const cleanUrl = (workerUrl || '').trim().replace(/\/+$/, '');
     if (!cleanUrl || !accessKey) {
@@ -128,9 +181,6 @@ export function AppProvider({ children }) {
         return { ok: false, error: data.error || 'Clave Maestra incorrecta o Worker no autorizado.' };
       }
       setConfig((prev) => ({ ...prev, workerUrl: cleanUrl, accessKey: accessKey.trim() }));
-      if (data.stats) {
-        setQuotaStats((prev) => ({ ...prev, ...data.stats }));
-      }
       setIsUnlocked(true);
       return { ok: true };
     } catch (err) {
@@ -138,7 +188,6 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  // Auto-verify stored credentials on boot
   useEffect(() => {
     (async () => {
       if (config.workerUrl && config.accessKey) {
@@ -149,7 +198,6 @@ export function AppProvider({ children }) {
     })();
   }, []); // eslint-disable-line
 
-  // Generic Worker fetch wrapper
   const workerFetch = useCallback(
     async (endpoint, options = {}) => {
       const cleanUrl = config.workerUrl.replace(/\/+$/, '');
@@ -165,29 +213,32 @@ export function AppProvider({ children }) {
         ...(options.headers || {})
       };
 
-      const res = await fetch(`${cleanUrl}${endpoint}`, {
-        ...options,
-        headers
-      });
+      const res = await fetch(`${cleanUrl}${endpoint}`, { ...options, headers });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || `Error ${res.status} en el Worker`);
       }
-      if (data.engineUsed || data.cacheHit !== undefined) {
-        setQuotaStats((prev) => ({
-          apiCallsToday: prev.apiCallsToday + (data.apiPointUsed ? 1 : 0),
-          cacheHits: prev.cacheHits + (data.cacheHit ? 1 : 0),
-          activeEngine: data.engineUsed || prev.activeEngine
-        }));
+
+      if (data.engineUsed || data.cacheHit !== undefined || data.keyUsed) {
+        const today = todayKey();
+        setQuotaStats((prev) => {
+          const baseCalls = prev.date === today ? prev.apiCallsToday : 0;
+          const baseHits = prev.date === today ? prev.cacheHits : 0;
+          return {
+            date: today,
+            apiCallsToday: baseCalls + (data.apiPointUsed ? 1 : 0),
+            cacheHits: baseHits + (data.cacheHit ? 1 : 0),
+            activeEngine: data.engineUsed || prev.activeEngine,
+            activeKeyLabel: data.keyUsed || prev.activeKeyLabel
+          };
+        });
       }
       return data;
     },
     [config]
   );
 
-  // Add or update history entry
   const recordHistory = useCallback((entry) => {
-    // entry: { id, title, subtitle, cover, trackCount, status: 'searched'|'pending'|'sent', payload, timestamp }
     setHistory((prev) => {
       const existingIdx = prev.findIndex((h) => h.id === entry.id);
       const updatedItem = {
@@ -211,10 +262,8 @@ export function AppProvider({ children }) {
     );
   }, []);
 
-  // Add selected tracks from currentCollection into Crate
   const addPackageToCrate = useCallback(
     (pkg) => {
-      // pkg: { id, packageName, cover, tracks }
       setCrate((prev) => {
         const idx = prev.findIndex((p) => p.id === pkg.id);
         if (idx >= 0) {
@@ -243,16 +292,17 @@ export function AppProvider({ children }) {
   }, []);
 
   const clearCrate = useCallback(() => setCrate([]), []);
+  const lockApp = useCallback(() => setIsUnlocked(false), []);
 
-  const lockApp = useCallback(() => {
-    setIsUnlocked(false);
-  }, []);
+  const estimatedDailyQuota = Math.max(1, 1 + (config.extraYoutubeKeys?.length || 0)) * 98;
 
   return (
     <AppContext.Provider
       value={{
         theme,
         setTheme,
+        mode,
+        setMode,
         config,
         setConfig,
         isUnlocked,
@@ -262,6 +312,7 @@ export function AppProvider({ children }) {
         jdOnline,
         refreshJDStatus,
         quotaStats,
+        estimatedDailyQuota,
         workerFetch,
         currentCollection,
         setCurrentCollection,
