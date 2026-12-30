@@ -1,15 +1,17 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { checkJDownloaderLocal } from '../utils/jdownloader';
+import { LEGACY_REMOVED_THEMES, getThemeMeta } from '../utils/themes';
 
 const AppContext = createContext(null);
 
 const STORAGE_KEYS = {
   CONFIG: 'sonarsync_config_v1',
-  CRATE: 'sonarsync_crate_v1',
+  CRATE: 'sonarsync_crate_v2',
+  LEGACY_CRATE: 'sonarsync_crate_v1',
   HISTORY: 'sonarsync_history_v1',
-  THEME: 'sonarsync_theme_v2',
-  MODE: 'sonarsync_mode_v2',
-  QUOTA: 'sonarsync_quota_v2'
+  THEME: 'sonarsync_theme_v3',
+  MODE: 'sonarsync_mode_v3',
+  QUOTA: 'sonarsync_quota_v3'
 };
 
 const DEFAULT_CONFIG = {
@@ -22,9 +24,8 @@ const DEFAULT_CONFIG = {
     'https://api.piped.private.coffee'
   ],
   preferMode: 'audio', // 'audio' | 'video'
-  jdMediaMode: 'all', // 'all' | 'audio' | 'video' | 'no-images'
   cleanStudioFilter: true,
-  cdNumbering: true,
+  numberedSubpackages: false,
   autoStartJD: true
 };
 
@@ -38,8 +39,20 @@ export function isNoisyBonusTrack(title = '') {
 }
 
 export function AppProvider({ children }) {
-  const [theme, setTheme] = useState(() => localStorage.getItem(STORAGE_KEYS.THEME) || 'broadcast');
+  const [theme, setThemeState] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_KEYS.THEME) || localStorage.getItem('sonarsync_theme_v2');
+    if (!saved || LEGACY_REMOVED_THEMES.includes(saved)) return 'melodies';
+    return getThemeMeta(saved).id;
+  });
+
   const [mode, setMode] = useState(() => localStorage.getItem(STORAGE_KEYS.MODE) || 'dark');
+
+  const setTheme = useCallback((nextTheme) => {
+    setThemeState(nextTheme);
+    if (nextTheme === 'daylight') {
+      setMode('light');
+    }
+  }, []);
 
   const [config, setConfig] = useState(() => {
     try {
@@ -54,6 +67,13 @@ export function AppProvider({ children }) {
   const [authChecking, setAuthChecking] = useState(true);
   const [jdOnline, setJdOnline] = useState(false);
 
+  // Cloudflare Worker API key inventory reported by /api/ping
+  const [workerKeyInfo, setWorkerKeyInfo] = useState({
+    cfKeysCount: 0,
+    cfKeyLabels: [],
+    kvBound: false
+  });
+
   const [quotaStats, setQuotaStats] = useState(() => {
     const today = todayKey();
     try {
@@ -63,8 +83,8 @@ export function AppProvider({ children }) {
           date: today,
           apiCallsToday: saved.apiCallsToday || 0,
           cacheHits: saved.cacheHits || 0,
-          activeEngine: saved.activeEngine || 'YouTube API / Cascada',
-          activeKeyLabel: saved.activeKeyLabel || 'Sin uso aún'
+          activeEngine: saved.activeEngine || 'Cascada Inteligente',
+          activeKeyLabel: saved.activeKeyLabel || 'En espera'
         };
       }
     } catch {}
@@ -72,19 +92,49 @@ export function AppProvider({ children }) {
       date: today,
       apiCallsToday: 0,
       cacheHits: 0,
-      activeEngine: 'YouTube API / Cascada',
-      activeKeyLabel: 'Sin uso aún'
+      activeEngine: 'Cascada Inteligente',
+      activeKeyLabel: 'En espera'
     };
   });
 
   const [currentCollection, setCurrentCollection] = useState(null);
-  const [crate, setCrate] = useState(() => {
+  const [loadingCollection, setLoadingCollection] = useState(false);
+
+  // Multi-Crate State: supports unlimited named crates + default crate + choice modal
+  const [crateState, setCrateState] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEYS.CRATE)) || [];
-    } catch {
-      return [];
-    }
+      const v2 = JSON.parse(localStorage.getItem(STORAGE_KEYS.CRATE));
+      if (v2 && Array.isArray(v2.crates) && v2.crates.length > 0) {
+        return {
+          crates: v2.crates,
+          defaultCrateId: v2.defaultCrateId || v2.crates[0].id,
+          activeViewCrateId: v2.activeViewCrateId || v2.defaultCrateId || v2.crates[0].id
+        };
+      }
+      const v1 = JSON.parse(localStorage.getItem(STORAGE_KEYS.LEGACY_CRATE));
+      if (Array.isArray(v1) && v1.length > 0) {
+        return {
+          crates: [{ id: 'default', name: 'Bandeja Principal', packages: v1 }],
+          defaultCrateId: 'default',
+          activeViewCrateId: 'default'
+        };
+      }
+      if (v1 && Array.isArray(v1.crates) && v1.crates.length > 0) {
+        return {
+          crates: v1.crates,
+          defaultCrateId: v1.defaultCrateId || v1.crates[0].id,
+          activeViewCrateId: v1.defaultCrateId || v1.crates[0].id
+        };
+      }
+    } catch {}
+    return {
+      crates: [{ id: 'default', name: 'Bandeja Principal', packages: [] }],
+      defaultCrateId: 'default',
+      activeViewCrateId: 'default'
+    };
   });
+
+  const [pendingCratePackage, setPendingCratePackage] = useState(null);
 
   const [history, setHistory] = useState(() => {
     try {
@@ -119,8 +169,8 @@ export function AppProvider({ children }) {
   }, [config]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.CRATE, JSON.stringify(crate));
-  }, [crate]);
+    localStorage.setItem(STORAGE_KEYS.CRATE, JSON.stringify(crateState));
+  }, [crateState]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history));
@@ -130,20 +180,22 @@ export function AppProvider({ children }) {
     localStorage.setItem(STORAGE_KEYS.QUOTA, JSON.stringify(quotaStats));
   }, [quotaStats]);
 
-  // Subtle scroll-velocity tilt CSS variable (non-AI physical motion)
+  // Subtle physical scroll-velocity tilt
   useEffect(() => {
     let lastY = window.scrollY;
     let rafId = null;
+    let resetTimer = null;
     const onScroll = () => {
       if (rafId) return;
       rafId = requestAnimationFrame(() => {
         const dy = window.scrollY - lastY;
         lastY = window.scrollY;
-        const tilt = Math.max(-0.6, Math.min(0.6, dy * 0.015));
+        const tilt = Math.max(-0.55, Math.min(0.55, dy * 0.014));
         document.documentElement.style.setProperty('--scroll-tilt', `${tilt.toFixed(2)}deg`);
-        setTimeout(() => {
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(() => {
           document.documentElement.style.setProperty('--scroll-tilt', '0deg');
-        }, 160);
+        }, 140);
         rafId = null;
       });
     };
@@ -151,6 +203,7 @@ export function AppProvider({ children }) {
     return () => {
       window.removeEventListener('scroll', onScroll);
       if (rafId) cancelAnimationFrame(rafId);
+      clearTimeout(resetTimer);
     };
   }, []);
 
@@ -181,6 +234,11 @@ export function AppProvider({ children }) {
         return { ok: false, error: data.error || 'Clave Maestra incorrecta o Worker no autorizado.' };
       }
       setConfig((prev) => ({ ...prev, workerUrl: cleanUrl, accessKey: accessKey.trim() }));
+      setWorkerKeyInfo({
+        cfKeysCount: Number(data.cfKeysCount) || (data.ytApiConfigured ? 1 : 0),
+        cfKeyLabels: Array.isArray(data.cfKeyLabels) ? data.cfKeyLabels : [],
+        kvBound: Boolean(data.kvBound)
+      });
       setIsUnlocked(true);
       return { ok: true };
     } catch (err) {
@@ -217,6 +275,13 @@ export function AppProvider({ children }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.error || `Error ${res.status} en el Worker`);
+      }
+
+      if (data.totalPoolKeys !== undefined && data.cfKeysCount !== undefined) {
+        setWorkerKeyInfo((prev) => ({
+          ...prev,
+          cfKeysCount: data.cfKeysCount
+        }));
       }
 
       if (data.engineUsed || data.cacheHit !== undefined || data.keyUsed) {
@@ -262,39 +327,142 @@ export function AppProvider({ children }) {
     );
   }, []);
 
+  // Multi-Crate CRUD Actions
+  const createCrate = useCallback((name, makeDefault = false) => {
+    const cleanName = (name || '').trim() || `Bandeja ${Date.now().toString().slice(-3)}`;
+    const id = `crate-${Date.now()}`;
+    setCrateState((prev) => ({
+      crates: [...prev.crates, { id, name: cleanName, packages: [] }],
+      defaultCrateId: makeDefault ? id : prev.defaultCrateId,
+      activeViewCrateId: id
+    }));
+    showToast(`Bandeja "${cleanName}" creada`, 'success');
+    return id;
+  }, [showToast]);
+
+  const renameCrate = useCallback((id, newName) => {
+    const clean = (newName || '').trim();
+    if (!clean) return;
+    setCrateState((prev) => ({
+      ...prev,
+      crates: prev.crates.map((c) => (c.id === id ? { ...c, name: clean } : c))
+    }));
+  }, []);
+
+  const setDefaultCrate = useCallback((id) => {
+    setCrateState((prev) => {
+      const target = prev.crates.find((c) => c.id === id);
+      if (target) showToast(`"${target.name}" es ahora tu bandeja predeterminada`, 'info');
+      return { ...prev, defaultCrateId: id };
+    });
+  }, [showToast]);
+
+  const setActiveViewCrateId = useCallback((id) => {
+    setCrateState((prev) => ({ ...prev, activeViewCrateId: id }));
+  }, []);
+
+  const deleteCrate = useCallback((id) => {
+    setCrateState((prev) => {
+      if (prev.crates.length <= 1) {
+        showToast('Debe existir al menos una bandeja activa.', 'error');
+        return prev;
+      }
+      const remaining = prev.crates.filter((c) => c.id !== id);
+      const nextDefault = prev.defaultCrateId === id ? remaining[0].id : prev.defaultCrateId;
+      const nextActive = prev.activeViewCrateId === id ? nextDefault : prev.activeViewCrateId;
+      return {
+        crates: remaining,
+        defaultCrateId: nextDefault,
+        activeViewCrateId: nextActive
+      };
+    });
+  }, [showToast]);
+
   const addPackageToCrate = useCallback(
-    (pkg) => {
-      setCrate((prev) => {
-        const idx = prev.findIndex((p) => p.id === pkg.id);
-        if (idx >= 0) {
-          const copy = [...prev];
-          copy[idx] = pkg;
-          return copy;
-        }
-        return [...prev, pkg];
+    (pkg, targetCrateId = null) => {
+      if (!pkg || !pkg.tracks?.length) return;
+      const chosenId = targetCrateId || crateState.defaultCrateId;
+      let targetCrateName = 'Bandeja';
+
+      setCrateState((prev) => {
+        const exists = prev.crates.some((c) => c.id === chosenId);
+        const finalId = exists ? chosenId : prev.crates[0].id;
+        return {
+          ...prev,
+          activeViewCrateId: finalId,
+          crates: prev.crates.map((c) => {
+            if (c.id !== finalId) return c;
+            targetCrateName = c.name;
+            const idx = c.packages.findIndex((p) => p.id === pkg.id);
+            const nextPackages = [...c.packages];
+            if (idx >= 0) nextPackages[idx] = pkg;
+            else nextPackages.push(pkg);
+            return { ...c, packages: nextPackages };
+          })
+        };
       });
+
       recordHistory({
         id: pkg.id,
         title: pkg.packageName,
-        subtitle: `${pkg.tracks.length} pistas preparadas en bandeja`,
+        subtitle: `${pkg.tracks.length} pistas en "${targetCrateName}"`,
         cover: pkg.cover || '',
         trackCount: pkg.tracks.length,
         status: 'pending',
         payload: pkg
       });
-      showToast(`"${pkg.packageName}" añadido a la bandeja (${pkg.tracks.length} pistas)`, 'success');
+
+      showToast(`Añadido a "${targetCrateName}" (${pkg.tracks.length} pistas)`, 'success');
     },
-    [recordHistory, showToast]
+    [crateState.defaultCrateId, recordHistory, showToast]
   );
 
-  const removePackageFromCrate = useCallback((id) => {
-    setCrate((prev) => prev.filter((p) => p.id !== id));
+  // Opens choice dialog so user can pick Default Crate or any other Crate (or create a new one)
+  const requestAddToCrate = useCallback((pkg) => {
+    if (!pkg || !pkg.tracks?.length) {
+      showToast('No hay pistas con enlace listas para añadir.', 'error');
+      return;
+    }
+    setPendingCratePackage(pkg);
+  }, [showToast]);
+
+  const removePackageFromCrate = useCallback((pkgId, crateId = null) => {
+    setCrateState((prev) => {
+      const targetId = crateId || prev.activeViewCrateId || prev.defaultCrateId;
+      return {
+        ...prev,
+        crates: prev.crates.map((c) =>
+          c.id === targetId ? { ...c, packages: c.packages.filter((p) => p.id !== pkgId) } : c
+        )
+      };
+    });
   }, []);
 
-  const clearCrate = useCallback(() => setCrate([]), []);
+  const clearCrate = useCallback((crateId = null) => {
+    setCrateState((prev) => {
+      const targetId = crateId || prev.activeViewCrateId || prev.defaultCrateId;
+      return {
+        ...prev,
+        crates: prev.crates.map((c) => (c.id === targetId ? { ...c, packages: [] } : c))
+      };
+    });
+  }, []);
+
   const lockApp = useCallback(() => setIsUnlocked(false), []);
 
-  const estimatedDailyQuota = Math.max(1, 1 + (config.extraYoutubeKeys?.length || 0)) * 98;
+  const activeCrateObj =
+    crateState.crates.find((c) => c.id === crateState.activeViewCrateId) ||
+    crateState.crates.find((c) => c.id === crateState.defaultCrateId) ||
+    crateState.crates[0];
+
+  const crate = activeCrateObj?.packages || [];
+  const totalAllCratesTracks = crateState.crates.reduce(
+    (sum, c) => sum + c.packages.reduce((s, p) => s + (p.tracks?.length || 0), 0),
+    0
+  );
+
+  const totalConfiguredKeys = (workerKeyInfo.cfKeysCount || 0) + (config.extraYoutubeKeys?.length || 0);
+  const estimatedDailyQuota = totalConfiguredKeys > 0 ? totalConfiguredKeys * 98 : 0;
 
   return (
     <AppContext.Provider
@@ -311,12 +479,27 @@ export function AppProvider({ children }) {
         lockApp,
         jdOnline,
         refreshJDStatus,
+        workerKeyInfo,
+        totalConfiguredKeys,
         quotaStats,
         estimatedDailyQuota,
         workerFetch,
         currentCollection,
         setCurrentCollection,
+        loadingCollection,
+        setLoadingCollection,
         crate,
+        activeCrateObj,
+        crateState,
+        totalAllCratesTracks,
+        createCrate,
+        renameCrate,
+        deleteCrate,
+        setDefaultCrate,
+        setActiveViewCrateId,
+        pendingCratePackage,
+        setPendingCratePackage,
+        requestAddToCrate,
         addPackageToCrate,
         removePackageFromCrate,
         clearCrate,

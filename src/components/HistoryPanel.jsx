@@ -17,32 +17,32 @@ export default function HistoryPanel({ onOpenWorkspace }) {
     setHistory,
     updateHistoryStatus,
     setCurrentCollection,
-    addPackageToCrate,
+    requestAddToCrate,
     showToast
   } = useApp();
 
-  const [filter, setFilter] = useState('all'); // 'all' | 'sent' | 'pending' | 'searched'
+  const [filter, setFilter] = useState('all');
 
   const filtered = history.filter((item) => (filter === 'all' ? true : item.status === filter));
 
   const statusBadge = (status) => {
     if (status === 'sent') {
       return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-          <CheckCircle2 className="w-3 h-3" /> Pasado a JDownloader
+        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400">
+          <CheckCircle2 className="w-3.5 h-3.5" /> Pasado a JD
         </span>
       );
     }
     if (status === 'pending') {
       return (
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-          <Clock className="w-3 h-3" /> Pendiente en Bandeja
+        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-400">
+          <Clock className="w-3.5 h-3.5" /> En Bandeja
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-400 border border-sky-500/30">
-        <Search className="w-3 h-3" /> Solo Buscado
+      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-400">
+        <Search className="w-3.5 h-3.5" /> Buscado
       </span>
     );
   };
@@ -51,9 +51,9 @@ export default function HistoryPanel({ onOpenWorkspace }) {
     if (item.payload?.rawCollection) {
       setCurrentCollection(item.payload.rawCollection);
       onOpenWorkspace();
-      showToast(`Cargado del historial: ${item.title}`, 'info');
+      showToast(`Reabierto: ${item.title}`, 'info');
     } else if (item.payload?.tracks) {
-      addPackageToCrate(item.payload);
+      requestAddToCrate(item.payload);
     }
   };
 
@@ -68,30 +68,30 @@ export default function HistoryPanel({ onOpenWorkspace }) {
   };
 
   return (
-    <div className="theme-card rounded-3xl p-5 sm:p-6 space-y-5">
+    <div className="space-y-6 animate-reveal">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-extrabold flex items-center gap-2">
+          <h2 className="text-2xl font-extrabold flex items-center gap-2.5">
             <History className="w-6 h-6" style={{ color: 'var(--accent-primary)' }} />
-            <span>Historial y Control de Estado</span>
+            <span>Historial Musical</span>
           </h2>
-          <p className="text-xs opacity-75 mt-1">
-            Consulta todo lo que has buscado, lo que tienes pendiente y lo que ya has pasado a JDownloader.
+          <p className="text-xs opacity-70 mt-1">
+            Registro de tus búsquedas, discos pendientes en bandejas y descargas enviadas a JDownloader.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {[
             { id: 'all', label: `Todos (${history.length})` },
-            { id: 'pending', label: `Pendientes (${history.filter((h) => h.status === 'pending').length})` },
+            { id: 'pending', label: `En Bandeja (${history.filter((h) => h.status === 'pending').length})` },
             { id: 'sent', label: `Pasados a JD (${history.filter((h) => h.status === 'sent').length})` },
-            { id: 'searched', label: `Solo Buscados (${history.filter((h) => h.status === 'searched').length})` }
+            { id: 'searched', label: `Buscados (${history.filter((h) => h.status === 'searched').length})` }
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
-                filter === tab.id ? 'theme-btn-primary' : 'theme-surface opacity-75 hover:opacity-100'
+              className={`px-3.5 py-2 rounded-full text-xs font-bold transition ${
+                filter === tab.id ? 'theme-btn-primary animate-elastic' : 'theme-surface opacity-75 hover:opacity-100'
               }`}
             >
               {tab.label}
@@ -101,7 +101,7 @@ export default function HistoryPanel({ onOpenWorkspace }) {
           {history.length > 0 && (
             <button
               onClick={() => setHistory([])}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20 ml-1"
+              className="px-3.5 py-2 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20"
             >
               Limpiar
             </button>
@@ -110,28 +110,31 @@ export default function HistoryPanel({ onOpenWorkspace }) {
       </div>
 
       {!filtered.length ? (
-        <div className="py-12 text-center opacity-65 text-xs">
-          No hay registros en esta categoría todavía.
+        <div className="py-16 text-center opacity-60 text-sm">
+          No hay elementos en esta vista todavía.
         </div>
       ) : (
-        <div className="divide-y" style={{ borderColor: 'var(--border-color)' }}>
+        <div className="space-y-2">
           {filtered.map((item) => (
-            <div key={item.id} className="py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3.5 min-w-0">
+            <div
+              key={item.id}
+              className="p-3.5 rounded-2xl theme-surface flex flex-wrap sm:flex-nowrap items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-4 min-w-0">
                 {item.cover ? (
                   <img
                     src={item.cover}
                     alt={item.title}
-                    className="w-12 h-12 rounded-xl object-cover shrink-0"
+                    className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-md"
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded-xl theme-elevated flex items-center justify-center shrink-0">
-                    <Disc3 className="w-5 h-5 opacity-50" />
+                  <div className="w-16 h-16 rounded-xl theme-elevated flex items-center justify-center shrink-0">
+                    <Disc3 className="w-6 h-6 opacity-50" />
                   </div>
                 )}
                 <div className="min-w-0">
-                  <h4 className="font-bold text-sm truncate">{item.title}</h4>
-                  <p className="text-xs opacity-70 truncate">
+                  <h4 className="font-bold text-sm sm:text-base truncate">{item.title}</h4>
+                  <p className="text-xs opacity-70 truncate mt-0.5">
                     {item.subtitle} • <span className="font-mono">{formatDate(item.timestamp)}</span>
                   </p>
                 </div>
@@ -140,30 +143,28 @@ export default function HistoryPanel({ onOpenWorkspace }) {
               <div className="flex items-center gap-2 shrink-0">
                 {statusBadge(item.status)}
 
-                {item.status !== 'sent' && (
+                {item.status !== 'sent' ? (
                   <button
                     onClick={() => updateHistoryStatus(item.id, 'sent')}
-                    title="Marcar manualmente como ya pasado a JDownloader"
-                    className="p-2 rounded-xl theme-surface hover:opacity-100 opacity-75 text-xs"
+                    title="Marcar como pasado a JDownloader"
+                    className="p-2 rounded-full hover:bg-white/10 opacity-75 hover:opacity-100"
                   >
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <Check className="w-4 h-4 text-emerald-400" />
                   </button>
-                )}
-
-                {item.status === 'sent' && (
+                ) : (
                   <button
                     onClick={() => updateHistoryStatus(item.id, 'pending')}
-                    title="Marcar como pendiente de nuevo"
-                    className="p-2 rounded-xl theme-surface hover:opacity-100 opacity-75 text-xs"
+                    title="Volver a marcar como pendiente"
+                    className="p-2 rounded-full hover:bg-white/10 opacity-75 hover:opacity-100"
                   >
-                    <Clock className="w-3.5 h-3.5 text-amber-400" />
+                    <Clock className="w-4 h-4 text-amber-400" />
                   </button>
                 )}
 
                 {item.payload && (
                   <button
                     onClick={() => handleReload(item)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold theme-elevated flex items-center gap-1.5 hover:opacity-90"
+                    className="px-3.5 py-2 rounded-full text-xs font-semibold theme-elevated flex items-center gap-1.5 hover:opacity-90"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Reabrir</span>
@@ -172,9 +173,9 @@ export default function HistoryPanel({ onOpenWorkspace }) {
 
                 <button
                   onClick={() => setHistory((prev) => prev.filter((h) => h.id !== item.id))}
-                  className="p-2 rounded-xl bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                  className="p-2 rounded-full bg-red-500/10 text-red-400 hover:bg-red-500/20"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             </div>
