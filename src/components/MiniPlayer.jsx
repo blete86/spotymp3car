@@ -10,7 +10,8 @@ import {
   ExternalLink,
   ChevronUp,
   ChevronDown,
-  Disc3
+  Disc3,
+  Heart
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -34,7 +35,10 @@ export default function MiniPlayer() {
     playNext,
     playPrev,
     stopPlayback,
-    addListeningMinutes
+    addListeningMinutes,
+    isFavoriteTrack,
+    toggleFavoriteTrack,
+    navigateSection
   } = useApp();
 
   const [showVideo, setShowVideo] = useState(false);
@@ -258,8 +262,12 @@ export default function MiniPlayer() {
 
         {/* Bottom Controls Row */}
         <div className="flex items-center justify-between gap-3">
-          {/* Left: Track Info */}
-          <div className="flex items-center gap-3 min-w-0 flex-1">
+          {/* Left: Track Info (Click to open full Reproducción queue view!) */}
+          <div
+            onClick={() => navigateSection('playing', true)}
+            title="Ver cola completa en la sección Reproducción"
+            className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer hover:opacity-90 transition"
+          >
             {currentTrack.cover ? (
               <img
                 src={currentTrack.cover}
@@ -287,6 +295,21 @@ export default function MiniPlayer() {
               </p>
             </div>
           </div>
+
+          {/* Direct Heart -> Favoritas */}
+          <button
+            type="button"
+            onClick={() => toggleFavoriteTrack(currentTrack)}
+            title={isFavoriteTrack(currentTrack) ? 'Quitar de Favoritas' : 'Añadir directo a Favoritas'}
+            className="p-2 rounded-full theme-surface hover:scale-110 transition shrink-0"
+          >
+            <Heart
+              className={`w-4 h-4 ${
+                isFavoriteTrack(currentTrack) ? 'fill-current text-rose-500 animate-liquid' : 'opacity-70'
+              }`}
+              style={isFavoriteTrack(currentTrack) ? { color: 'var(--accent-primary)' } : undefined}
+            />
+          </button>
 
           {/* Center: Prev / Play-Pause / STOP / Next */}
           <div className="flex items-center gap-2 shrink-0">

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ListMusic,
   Play,
   Star,
+  Heart,
   ListPlus,
   Edit3,
   Trash2,
@@ -12,7 +13,10 @@ import {
   PackagePlus,
   ExternalLink,
   Music2,
-  Loader2
+  Loader2,
+  Filter,
+  RotateCcw,
+  Lock
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -21,16 +25,20 @@ export default function MyListsPanel({ onBackToSearch }) {
     config,
     workerFetch,
     propagateResolvedUrl,
+    propagateTrackMetadata,
     myListsState,
     activeMyListObj,
     createMyList,
     renameMyList,
     renameTrackInMyList,
+    updateTrackMetaInMyList,
     setDefaultMyList,
     setActiveMyListId,
     deleteMyList,
     removeTrackFromMyList,
     clearMyList,
+    isFavoriteTrack,
+    toggleFavoriteTrack,
     requestAddToCrate,
     playQueueAt,
     setAutoAdvance,
@@ -46,12 +54,126 @@ export default function MyListsPanel({ onBackToSearch }) {
   const [editingTrackId, setEditingTrackId] = useState(null);
   const [trkArtistDraft, setTrkArtistDraft] = useState('');
   const [trkTitleDraft, setTrkTitleDraft] = useState('');
+  const [trkYearDraft, setTrkYearDraft] = useState('');
+  const [trkGenreDraft, setTrkGenreDraft] = useState('');
+
+  // Filters: Artist, Year, Genre & Search query
+  const [filterArtist, setFilterArtist] = useState('all');
+  const [filterYear, setFilterYear] = useState('all');
+  const [filterGenre, setFilterGenre] = useState('all');
+  const [filterSearch, setFilterSearch] = useState('');
 
   const [resolvingUrls, setResolvingUrls] = useState(false);
 
   const tracks = activeMyListObj?.tracks || [];
+  const isFavoritas = activeMyListObj?.id === 'mylist-favs';
   const isDefault = activeMyListObj?.id === myListsState.defaultListId;
   const withUrlCount = tracks.filter((t) => Boolean(t.url)).length;
+
+  // Reset filters when switching between lists
+  useEffect(() => {
+    setFilterArtist('all');
+    setFilterYear('all');
+    setFilterGenre('all');
+    setFilterSearch('');
+  }, [activeMyListObj?.id]);
+
+  // Auto-enrich Year & Genre silently in background for any saved tracks missing metadata!
+  useEffect(() => {
+    const missingMeta = tracks.filter((t) => !t.year || !t.genre);
+    if (!missingMeta.length) return;
+    let cancelled = false;
+
+    (async () => {
+      const slice = missingMeta.slice(0, 25).map((t) => ({
+        id: t.id,
+        spotifyTrackId: t.spotifyTrackId || '',
+        title: t.title,
+        artist: t.artist
+      }));
+      try {
+        const res = await workerFetch('/api/covers/hydrate', {
+          method: 'POST',
+          body: JSON.stringify({ tracks: slice })
+        });
+        if (cancelled) return;
+        const metaMap = res.meta || {};
+        const byNorm = {};
+        for (const item of slice) {
+          if (metaMap[item.id]) {
+            const nk = `${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`;
+            byNorm[nk] = metaMap[item.id];
+          }
+        }
+        if (Object.keys(byNorm).length > 0) {
+          propagateTrackMetadata(byNorm);
+        }
+      } catch {}
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMyListObj?.id, tracks.length, workerFetch, propagateTrackMetadata]); // eslint-disable-line
+
+  // Compute unique Artists, Years, and Genres present in the active list
+  const { uniqueArtists, uniqueYears, uniqueGenres } = useMemo(() => {
+    const artSet = new Set();
+    const yrSet = new Set();
+    const genSet = new Set();
+
+    for (const t of tracks) {
+      if (t.artist) {
+        String(t.artist)
+          .split(',')
+          .map((a) => a.trim())
+          .filter(Boolean)
+          .forEach((a) => artSet.add(a));
+      }
+      if (t.year) yrSet.add(String(t.year).trim());
+      if (t.genre) genSet.add(String(t.genre).trim());
+    }
+
+    return {
+      uniqueArtists: [...artSet].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })),
+      uniqueYears: [...yrSet].sort((a, b) => b.localeCompare(a)),
+      uniqueGenres: [...genSet].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }))
+    };
+  }, [tracks]);
+
+  // Filtered tracks according to Artist, Year, Genre & Text query
+  const filteredTracks = useMemo(() => {
+    const q = filterSearch.trim().toLowerCase();
+    return tracks.filter((t) => {
+      if (filterArtist !== 'all') {
+        const parts = String(t.artist || '')
+          .split(',')
+          .map((a) => a.trim().toLowerCase());
+        if (!parts.includes(filterArtist.toLowerCase())) return false;
+      }
+      if (filterYear !== 'all' && String(t.year || '').trim() !== filterYear) {
+        return false;
+      }
+      if (filterGenre !== 'all' && String(t.genre || '').trim().toLowerCase() !== filterGenre.toLowerCase()) {
+        return false;
+      }
+      if (q) {
+        const hay = `${t.title || ''} ${t.artist || ''} ${t.album || ''} ${t.genre || ''} ${t.year || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [tracks, filterArtist, filterYear, filterGenre, filterSearch]);
+
+  const hasActiveFilters =
+    filterArtist !== 'all' || filterYear !== 'all' || filterGenre !== 'all' || Boolean(filterSearch.trim());
+
+  const resetFilters = () => {
+    setFilterArtist('all');
+    setFilterYear('all');
+    setFilterGenre('all');
+    setFilterSearch('');
+  };
 
   const handleCreate = (e) => {
     e.preventDefault();
@@ -61,18 +183,22 @@ export default function MyListsPanel({ onBackToSearch }) {
     setShowNewInput(false);
   };
 
-  // Continuous playback of the whole list from track #1
-  const handlePlayWholeList = (continuous = true) => {
-    if (!tracks.length) return;
-    setAutoAdvance(continuous);
-    playQueueAt(tracks, 0);
+  const handlePlayFilteredList = (startIdx = 0) => {
+    if (!filteredTracks.length) return;
+    setAutoAdvance(true);
+    playQueueAt(filteredTracks, startIdx, {
+      title: hasActiveFilters
+        ? `${activeMyListObj.name} (Filtrada · ${filteredTracks.length} pistas)`
+        : activeMyListObj.name,
+      subtitle: `Mis Listas · ${filteredTracks.length} canciones`,
+      cover: filteredTracks[0]?.cover || ''
+    });
   };
 
-  // Ensure all tracks in this list have permanent YouTube URLs saved
   const handleResolveMissingUrls = async () => {
-    const missing = tracks.filter((t) => !t.url);
+    const missing = filteredTracks.filter((t) => !t.url);
     if (!missing.length) {
-      showToast('Todas las canciones de esta lista ya tienen su URL guardada.', 'info');
+      showToast('Todas las canciones visibles ya tienen su URL guardada.', 'info');
       return;
     }
     setResolvingUrls(true);
@@ -90,7 +216,7 @@ export default function MyListsPanel({ onBackToSearch }) {
           })
         });
         if (res.bestMatch?.url) {
-          propagateResolvedUrl(trk.artist, trk.title, res.bestMatch);
+          propagateResolvedUrl(trk.artist, trk.title, res.bestMatch, res.alternatives || []);
           fixed += 1;
         }
       } catch {}
@@ -100,19 +226,19 @@ export default function MyListsPanel({ onBackToSearch }) {
   };
 
   const handleSendListToCrate = async () => {
-    if (!tracks.length) return;
-    const missing = tracks.filter((t) => !t.url);
+    if (!filteredTracks.length) return;
+    const missing = filteredTracks.filter((t) => !t.url);
     if (missing.length > 0) {
       await handleResolveMissingUrls();
     }
-    const readyTracks = (activeMyListObj?.tracks || []).filter((t) => t.url);
+    const readyTracks = filteredTracks.filter((t) => t.url);
     if (!readyTracks.length) {
-      showToast('Pulsa primero "Sincronizar URLs faltantes" para enviar a JDownloader.', 'info');
+      showToast('Pulsa primero "Guardar URLs faltantes" para enviar a JDownloader.', 'info');
       return;
     }
     requestAddToCrate({
-      id: `pkg-${activeMyListObj.id}`,
-      packageName: activeMyListObj.name,
+      id: `pkg-${activeMyListObj.id}-${Date.now()}`,
+      packageName: hasActiveFilters ? `${activeMyListObj.name} (Selección)` : activeMyListObj.name,
       cover: readyTracks[0]?.cover || '',
       tracks: readyTracks.map((t, idx) => ({
         trackNumber: idx + 1,
@@ -127,7 +253,7 @@ export default function MyListsPanel({ onBackToSearch }) {
 
   return (
     <div className="space-y-6 animate-reveal">
-      {/* TOP MY LISTS TABS */}
+      {/* TOP MY LISTS TABS (Permanent 'Favoritas' always first with Heart icon!) */}
       <div
         className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b"
         style={{ borderColor: 'var(--border-color)' }}
@@ -136,6 +262,7 @@ export default function MyListsPanel({ onBackToSearch }) {
           {myListsState.lists.map((lst) => {
             const active = lst.id === activeMyListObj?.id;
             const def = lst.id === myListsState.defaultListId;
+            const fav = lst.id === 'mylist-favs';
             return (
               <button
                 key={lst.id}
@@ -145,10 +272,14 @@ export default function MyListsPanel({ onBackToSearch }) {
                   setEditingListTitle(false);
                 }}
                 className={`px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
-                  active ? 'theme-btn-primary animate-elastic shadow-md' : 'theme-surface opacity-75 hover:opacity-100'
+                  active ? 'theme-btn-primary animate-elastic shadow-md' : 'theme-surface opacity-80 hover:opacity-100'
                 }`}
               >
-                {def && <Star className="w-3.5 h-3.5 fill-current" />}
+                {fav ? (
+                  <Heart className="w-3.5 h-3.5 fill-current text-rose-400" />
+                ) : (
+                  def && <Star className="w-3.5 h-3.5 fill-current" />
+                )}
                 <span>{lst.name}</span>
                 <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-black/20">
                   {lst.tracks.length}
@@ -190,7 +321,7 @@ export default function MyListsPanel({ onBackToSearch }) {
           )}
         </div>
 
-        {/* List Management Controls */}
+        {/* List Management Controls ('Favoritas' is permanently protected from deletion or renaming!) */}
         <div className="flex items-center gap-2">
           {!isDefault ? (
             <button
@@ -210,34 +341,43 @@ export default function MyListsPanel({ onBackToSearch }) {
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setListTitleDraft(activeMyListObj?.name || '');
-              setEditingListTitle(true);
-            }}
-            className="px-3 py-1.5 rounded-full text-xs font-semibold theme-surface flex items-center gap-1.5 opacity-85 hover:opacity-100"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Renombrar</span>
-          </button>
-
-          {myListsState.lists.length > 1 && (
-            <button
-              type="button"
-              onClick={() =>
-                askConfirm({
-                  title: 'Eliminar lista personal',
-                  message: `¿Seguro que deseas eliminar la lista "${activeMyListObj.name}" y sus ${tracks.length} canciones?`,
-                  confirmLabel: 'Eliminar lista',
-                  onConfirm: () => deleteMyList(activeMyListObj.id)
-                })
-              }
-              className="p-2 rounded-full bg-red-500/10 text-red-400 hover:bg-red-500/20"
-              title="Eliminar lista"
+          {isFavoritas ? (
+            <span
+              title="Favoritas es una lista permanente del sistema y no se puede borrar"
+              className="px-3 py-1.5 rounded-full text-[11px] font-mono theme-surface opacity-75 flex items-center gap-1.5"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+              <Lock className="w-3 h-3" /> Lista Fija
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setListTitleDraft(activeMyListObj?.name || '');
+                  setEditingListTitle(true);
+                }}
+                className="px-3 py-1.5 rounded-full text-xs font-semibold theme-surface flex items-center gap-1.5 opacity-85 hover:opacity-100"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Renombrar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  askConfirm({
+                    title: 'Eliminar lista personal',
+                    message: `¿Seguro que deseas eliminar la lista "${activeMyListObj.name}" y sus ${tracks.length} canciones?`,
+                    confirmLabel: 'Eliminar lista',
+                    onConfirm: () => deleteMyList(activeMyListObj.id)
+                  })
+                }
+                className="p-2 rounded-full bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                title="Eliminar lista"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -245,7 +385,7 @@ export default function MyListsPanel({ onBackToSearch }) {
       {/* ACTIVE LIST HEADER & PLAYBACK / SYNC CONTROLS */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          {editingListTitle ? (
+          {editingListTitle && !isFavoritas ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -274,12 +414,20 @@ export default function MyListsPanel({ onBackToSearch }) {
             </form>
           ) : (
             <h2 className="text-2xl font-extrabold flex items-center gap-2.5">
-              <ListMusic className="w-6 h-6" style={{ color: 'var(--accent-primary)' }} />
+              {isFavoritas ? (
+                <Heart className="w-6 h-6 fill-current text-rose-500" />
+              ) : (
+                <ListMusic className="w-6 h-6" style={{ color: 'var(--accent-primary)' }} />
+              )}
               <span>{activeMyListObj?.name}</span>
             </h2>
           )}
           <p className="text-xs opacity-70 mt-1">
-            {tracks.length} canciones • {withUrlCount} con URL de YouTube guardada permanentemente para reproducción inmediata
+            {hasActiveFilters
+              ? `Mostrando ${filteredTracks.length} de ${tracks.length} canciones filtradas`
+              : `${tracks.length} canciones`}
+            {' • '}
+            {withUrlCount} con URL de YouTube guardada
           </p>
         </div>
 
@@ -287,14 +435,19 @@ export default function MyListsPanel({ onBackToSearch }) {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => handlePlayWholeList(true)}
+              onClick={() => handlePlayFilteredList(0)}
+              disabled={!filteredTracks.length}
               className="theme-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 shadow-lg"
             >
               <Play className="w-4 h-4 fill-current" />
-              <span>Reproducción Continua</span>
+              <span>
+                {hasActiveFilters
+                  ? `Reproducir Filtradas (${filteredTracks.length})`
+                  : 'Reproducción Continua'}
+              </span>
             </button>
 
-            {withUrlCount < tracks.length && (
+            {filteredTracks.some((t) => !t.url) && (
               <button
                 type="button"
                 onClick={handleResolveMissingUrls}
@@ -306,13 +459,16 @@ export default function MyListsPanel({ onBackToSearch }) {
                 ) : (
                   <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
                 )}
-                <span>Guardar URLs faltantes ({tracks.length - withUrlCount})</span>
+                <span>
+                  Guardar URLs faltantes ({filteredTracks.filter((t) => !t.url).length})
+                </span>
               </button>
             )}
 
             <button
               type="button"
               onClick={handleSendListToCrate}
+              disabled={!filteredTracks.length}
               className="px-4 py-2.5 rounded-full text-xs font-bold theme-surface hover:opacity-100 opacity-90 flex items-center gap-1.5"
             >
               <PackagePlus className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
@@ -323,9 +479,11 @@ export default function MyListsPanel({ onBackToSearch }) {
               type="button"
               onClick={() =>
                 askConfirm({
-                  title: 'Vaciar lista personal',
-                  message: `¿Seguro que quieres quitar todas las canciones de "${activeMyListObj.name}"?`,
-                  confirmLabel: 'Sí, vaciar lista',
+                  title: `Vaciar canciones de ${activeMyListObj.name}`,
+                  message: isFavoritas
+                    ? `¿Seguro que quieres vaciar todas las canciones guardadas en "Favoritas"? (La lista Favoritas seguirá existiendo).`
+                    : `¿Seguro que quieres quitar todas las canciones de "${activeMyListObj.name}"?`,
+                  confirmLabel: 'Sí, vaciar canciones',
                   onConfirm: () => clearMyList(activeMyListObj.id)
                 })
               }
@@ -338,15 +496,99 @@ export default function MyListsPanel({ onBackToSearch }) {
         )}
       </div>
 
+      {/* FILTER BAR BY ARTIST, YEAR, GENRE & TEXT */}
+      {tracks.length > 0 && (
+        <div className="p-3.5 rounded-2xl theme-surface flex flex-wrap items-center gap-2.5 text-xs">
+          <div className="flex items-center gap-1.5 font-bold opacity-80 mr-1">
+            <Filter className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+            <span>Filtrar por:</span>
+          </div>
+
+          <input
+            type="text"
+            value={filterSearch}
+            onChange={(e) => setFilterSearch(e.target.value)}
+            placeholder="Título, álbum..."
+            className="px-3 py-1.5 rounded-full text-xs theme-elevated focus:outline-none w-36 sm:w-44"
+          />
+
+          <select
+            value={filterArtist}
+            onChange={(e) => setFilterArtist(e.target.value)}
+            className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated focus:outline-none cursor-pointer max-w-[170px]"
+          >
+            <option value="all" className="bg-neutral-900 text-white">
+              Artista: Todos ({uniqueArtists.length})
+            </option>
+            {uniqueArtists.map((a) => (
+              <option key={a} value={a} className="bg-neutral-900 text-white">
+                {a}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filterYear}
+            onChange={(e) => setFilterYear(e.target.value)}
+            className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated focus:outline-none cursor-pointer"
+          >
+            <option value="all" className="bg-neutral-900 text-white">
+              Año: Todos ({uniqueYears.length})
+            </option>
+            {uniqueYears.map((y) => (
+              <option key={y} value={y} className="bg-neutral-900 text-white">
+                {y}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={filterGenre}
+            onChange={(e) => setFilterGenre(e.target.value)}
+            className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated focus:outline-none cursor-pointer max-w-[170px]"
+          >
+            <option value="all" className="bg-neutral-900 text-white">
+              Género: Todos ({uniqueGenres.length})
+            </option>
+            {uniqueGenres.map((g) => (
+              <option key={g} value={g} className="bg-neutral-900 text-white">
+                {g}
+              </option>
+            ))}
+          </select>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="px-3 py-1.5 rounded-full text-xs font-bold theme-elevated flex items-center gap-1 hover:opacity-100"
+              style={{ color: 'var(--accent-primary)' }}
+            >
+              <RotateCcw className="w-3 h-3" /> Limpiar filtros
+            </button>
+          )}
+        </div>
+      )}
+
       {/* TRACKS IN LIST */}
       {!tracks.length ? (
         <div className="py-16 text-center space-y-4">
           <div className="w-20 h-20 rounded-full mx-auto flex items-center justify-center theme-surface">
-            <Music2 className="w-9 h-9 opacity-55" style={{ color: 'var(--accent-primary)' }} />
+            {isFavoritas ? (
+              <Heart className="w-9 h-9 text-rose-500 opacity-75" />
+            ) : (
+              <Music2 className="w-9 h-9 opacity-55" style={{ color: 'var(--accent-primary)' }} />
+            )}
           </div>
-          <h3 className="text-lg font-bold">Tu lista &quot;{activeMyListObj?.name}&quot; está vacía</h3>
+          <h3 className="text-lg font-bold">
+            {isFavoritas
+              ? 'Aún no tienes canciones en Favoritas'
+              : `Tu lista "${activeMyListObj?.name}" está vacía`}
+          </h3>
           <p className="text-xs opacity-70 max-w-md mx-auto">
-            Añade canciones, álbumes o playlists desde el Buscador o desde el Historial para escucharlas aquí con reproducción automática continua.
+            {isFavoritas
+              ? 'Pulsa el icono del corazón ♥ junto a cualquier canción del Buscador o Reproducción para añadirla aquí directamente en 1 clic.'
+              : 'Añade canciones, álbumes o playlists desde el Buscador o desde el Historial para filtrarlas por año/género y escucharlas con reproducción continua.'}
           </p>
           <button
             type="button"
@@ -356,10 +598,23 @@ export default function MyListsPanel({ onBackToSearch }) {
             <span>Explorar Música</span>
           </button>
         </div>
+      ) : !filteredTracks.length ? (
+        <div className="py-12 text-center space-y-3">
+          <p className="text-sm font-bold">Ninguna canción coincide con los filtros seleccionados.</p>
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="theme-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Mostrar las {tracks.length} canciones
+          </button>
+        </div>
       ) : (
         <div className="space-y-1.5">
-          {tracks.map((trk, idx) => {
+          {filteredTracks.map((trk, idx) => {
             const isEditing = editingTrackId === trk.id;
+            const favActive = isFavoriteTrack(trk);
+
             return (
               <div
                 key={trk.id}
@@ -368,7 +623,7 @@ export default function MyListsPanel({ onBackToSearch }) {
                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
                   <button
                     type="button"
-                    onClick={() => playQueueAt(tracks, idx)}
+                    onClick={() => handlePlayFilteredList(idx)}
                     title="Reproducir desde esta canción"
                     className="w-9 h-9 rounded-full theme-elevated flex items-center justify-center shrink-0 hover:scale-105 transition"
                     style={{ color: 'var(--accent-primary)' }}
@@ -398,16 +653,20 @@ export default function MyListsPanel({ onBackToSearch }) {
                           trkArtistDraft,
                           trkTitleDraft
                         );
+                        updateTrackMetaInMyList(activeMyListObj.id, trk.id, {
+                          year: trkYearDraft.trim(),
+                          genre: trkGenreDraft.trim()
+                        });
                         setEditingTrackId(null);
                       }}
-                      className="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-1"
+                      className="flex flex-wrap items-center gap-2 flex-1"
                     >
                       <input
                         type="text"
                         placeholder="Artista"
                         value={trkArtistDraft}
                         onChange={(e) => setTrkArtistDraft(e.target.value)}
-                        className="w-32 px-2.5 py-1.5 rounded-xl text-xs theme-elevated focus:outline-none"
+                        className="w-28 px-2.5 py-1.5 rounded-xl text-xs theme-elevated focus:outline-none"
                       />
                       <input
                         type="text"
@@ -415,7 +674,21 @@ export default function MyListsPanel({ onBackToSearch }) {
                         placeholder="Título"
                         value={trkTitleDraft}
                         onChange={(e) => setTrkTitleDraft(e.target.value)}
-                        className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-xl text-xs theme-elevated focus:outline-none"
+                        className="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-xl text-xs theme-elevated focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Año"
+                        value={trkYearDraft}
+                        onChange={(e) => setTrkYearDraft(e.target.value)}
+                        className="w-16 px-2.5 py-1.5 rounded-xl text-xs font-mono theme-elevated focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Género"
+                        value={trkGenreDraft}
+                        onChange={(e) => setTrkGenreDraft(e.target.value)}
+                        className="w-24 px-2.5 py-1.5 rounded-xl text-xs theme-elevated focus:outline-none"
                       />
                       <button type="submit" className="theme-btn-primary p-1.5 rounded-xl">
                         <Check className="w-3.5 h-3.5" />
@@ -431,22 +704,48 @@ export default function MyListsPanel({ onBackToSearch }) {
                   ) : (
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold truncate">{trk.title}</p>
-                      <p className="text-xs opacity-70 truncate">
-                        {trk.artist || 'Artista'} {trk.album ? `• ${trk.album}` : ''}
-                      </p>
+                      <div className="text-xs opacity-70 truncate flex items-center gap-1.5 flex-wrap mt-0.5">
+                        <span className="truncate">
+                          {trk.artist || 'Artista'} {trk.album ? `• ${trk.album}` : ''}
+                        </span>
+                        {trk.year && (
+                          <span className="px-1.5 py-0.2 rounded text-[10px] font-mono theme-elevated">
+                            {trk.year}
+                          </span>
+                        )}
+                        {trk.genre && (
+                          <span className="px-1.5 py-0.2 rounded text-[10px] theme-elevated">
+                            {trk.genre}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0 ml-12 sm:ml-0">
+                <div className="flex items-center gap-1.5 shrink-0 ml-12 sm:ml-0">
                   {trk.url ? (
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-400">
-                      ● URL Guardada
+                      ● URL Lista
                     </span>
                   ) : (
                     <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono opacity-60 theme-elevated">
-                      Auto-busca al pulsar Play
+                      Auto-URL al sonar
                     </span>
+                  )}
+
+                  {!isFavoritas && (
+                    <button
+                      type="button"
+                      onClick={() => toggleFavoriteTrack(trk)}
+                      title={favActive ? 'Quitar de Favoritas' : 'Añadir directo a Favoritas'}
+                      className="p-2 rounded-full hover:bg-white/10 transition"
+                    >
+                      <Heart
+                        className={`w-3.5 h-3.5 ${favActive ? 'fill-current text-rose-500 animate-liquid' : 'opacity-65 hover:opacity-100'}`}
+                        style={favActive ? { color: 'var(--accent-primary)' } : undefined}
+                      />
+                    </button>
                   )}
 
                   <button
@@ -454,9 +753,11 @@ export default function MyListsPanel({ onBackToSearch }) {
                     onClick={() => {
                       setTrkArtistDraft(trk.artist || '');
                       setTrkTitleDraft(trk.title || '');
+                      setTrkYearDraft(trk.year || '');
+                      setTrkGenreDraft(trk.genre || '');
                       setEditingTrackId(trk.id);
                     }}
-                    title="Editar nombre de canción"
+                    title="Editar título, artista, año o género"
                     className="p-2 rounded-full hover:bg-white/10 opacity-70 hover:opacity-100"
                   >
                     <Edit3 className="w-3.5 h-3.5" />

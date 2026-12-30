@@ -1,5 +1,5 @@
 /**
- * SONARSYNC CLOUDFLARE WORKER (v2.2)
+ * SONARSYNC CLOUDFLARE WORKER (v2.3)
  * Listo para copiar y pegar directamente en el editor web de dash.cloudflare.com
  *
  * Variables en Settings -> Variables and Secrets de tu Worker:
@@ -24,7 +24,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/' || url.pathname === '/health') {
-      return jsonResponse({ service: 'SonarSync Worker v2.2', status: 'online' }, 200, corsHeaders);
+      return jsonResponse({ service: 'SonarSync Worker v2.3', status: 'online' }, 200, corsHeaders);
     }
 
     const clientKey = request.headers.get('X-Sonar-Key') || '';
@@ -161,11 +161,11 @@ export default {
         return jsonResponse(resolved, 200, corsHeaders);
       }
 
-      // 5b. Batch Individual High-Res Track Cover Hydrator (for Playlists >35 tracks & CSVs)
+      // 5b. Batch Individual High-Res Track Cover + Year & Genre Hydrator
       if (url.pathname === '/api/covers/hydrate' && request.method === 'POST') {
         const body = await request.json();
-        const covers = await hydrateTrackCoversBatch(body.tracks || [], env);
-        return jsonResponse({ covers }, 200, corsHeaders);
+        const { covers, meta } = await hydrateTrackCoversBatch(body.tracks || [], env);
+        return jsonResponse({ covers, meta }, 200, corsHeaders);
       }
 
       // 6. Cascading YouTube Smart Match (KV -> Unified CF+Web Key Pool -> YouTubei -> Piped)
@@ -423,7 +423,7 @@ async function handleDeezerPlaylistLookup(id, env) {
       album: t.album?.title || pl.title,
       durationMs: (t.duration || 0) * 1000,
       cover: t.album?.cover_big || t.album?.cover_medium || cover,
-      needsCoverHydration: false
+      needsCoverHydration: true
     });
   }
 
@@ -581,6 +581,8 @@ async function handleAutocomplete(query, env, full = false) {
         title: t.trackName,
         artist: t.artistName,
         album: t.collectionName,
+        year: t.releaseDate ? t.releaseDate.slice(0, 4) : '',
+        genre: t.primaryGenreName || '',
         durationMs: t.trackTimeMillis || 0,
         cover: (t.artworkUrl100 || '').replace('100x100bb', '500x500bb').replace('100x100', '500x500'),
         source: 'itunes'
@@ -653,11 +655,14 @@ async function handleAlbumLookup(id, source) {
     const results = data.results || [];
     const col = results.find((r) => r.wrapperType === 'collection') || {};
     const songs = results.filter((r) => r.wrapperType === 'track');
+    const itYear = col.releaseDate ? col.releaseDate.slice(0, 4) : '';
+    const itGenre = col.primaryGenreName || '';
     return {
       id: `itunes-alb-${id}`,
       title: col.collectionName || 'Álbum',
       artist: col.artistName || '',
-      year: col.releaseDate ? col.releaseDate.slice(0, 4) : '',
+      year: itYear,
+      genre: itGenre,
       cover: (col.artworkUrl100 || '').replace('100x100bb', '600x600bb').replace('100x100', '600x600'),
       sourceType: 'CD / Álbum Completo',
       tracks: songs.map((s, idx) => ({
@@ -666,6 +671,8 @@ async function handleAlbumLookup(id, source) {
         title: s.trackName,
         artist: s.artistName || col.artistName,
         album: col.collectionName,
+        year: (s.releaseDate ? s.releaseDate.slice(0, 4) : '') || itYear,
+        genre: s.primaryGenreName || itGenre,
         durationMs: s.trackTimeMillis || 0
       }))
     };
@@ -675,11 +682,14 @@ async function handleAlbumLookup(id, source) {
   if (alb.error) throw new Error('No se encontró el álbum solicitado');
 
   const tracksRaw = alb.tracks?.data || [];
+  const dzYear = alb.release_date ? alb.release_date.slice(0, 4) : '';
+  const dzGenre = alb.genres?.data?.[0]?.name || '';
   return {
     id: `dz-alb-${alb.id}`,
     title: alb.title,
     artist: alb.artist?.name || '',
-    year: alb.release_date ? alb.release_date.slice(0, 4) : '',
+    year: dzYear,
+    genre: dzGenre,
     cover: alb.cover_xl || alb.cover_big || alb.cover_medium || '',
     sourceType: alb.record_type === 'single' ? 'Single' : alb.record_type === 'ep' ? 'EP' : 'CD / Álbum',
     tracks: tracksRaw.map((t, idx) => ({
@@ -688,6 +698,8 @@ async function handleAlbumLookup(id, source) {
       title: t.title,
       artist: t.artist?.name || alb.artist?.name || '',
       album: alb.title,
+      year: dzYear,
+      genre: dzGenre,
       durationMs: (t.duration || 0) * 1000
     }))
   };
@@ -825,7 +837,7 @@ function cleanSongTitleForCoverSearch(title = '') {
     .trim();
 }
 
-async function resolveSingleTrackCover(trk, env) {
+async function resolveSingleTrackMeta(trk, env) {
   const spTrackId = extractSpotifyTrackId(trk.spotifyTrackId || trk.uri || trk.id || '');
   const cleanTitle = cleanSongTitleForCoverSearch(trk.title || '');
   const primaryArtist = (trk.artist || '')
@@ -834,82 +846,102 @@ async function resolveSingleTrackCover(trk, env) {
     .trim();
 
   const cacheKey = spTrackId
-    ? `cov:v3:sp:${spTrackId}`
-    : `cov:v3:q:${primaryArtist.toLowerCase()}:${cleanTitle.toLowerCase()}`;
+    ? `meta:v23:sp:${spTrackId}`
+    : `meta:v23:q:${primaryArtist.toLowerCase()}:${cleanTitle.toLowerCase()}`;
 
   if (env?.SONARSYNC_CACHE) {
     try {
-      const cached = await env.SONARSYNC_CACHE.get(cacheKey);
-      if (cached) return cached;
+      const cached = await env.SONARSYNC_CACHE.get(cacheKey, 'json');
+      if (cached && cached.cover) return cached;
     } catch {}
   }
 
   let foundCover = '';
+  let foundYear = trk.year || '';
+  let foundGenre = trk.genre || '';
 
-  // Engine 1: Official Spotify Track oEmbed (640x640 CDN URL)
-  if (spTrackId) {
-    try {
-      const oe = await safeFetchJson(
-        `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${spTrackId}`)}`
-      );
-      if (oe?.thumbnail_url) {
-        foundCover = upgradeSpotifyImageHiRes(oe.thumbnail_url);
-      }
-    } catch {}
+  // Run Spotify oEmbed (exact cover) + iTunes Song Search (release year + genre + 600px cover) in parallel!
+  const q = `${primaryArtist} ${cleanTitle}`.trim();
+
+  const [oeRes, itRes] = await Promise.all([
+    spTrackId
+      ? safeFetchJson(
+          `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${spTrackId}`)}`
+        ).catch(() => null)
+      : Promise.resolve(null),
+    cleanTitle
+      ? safeFetchJson(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=2`
+        ).catch(() => null)
+      : Promise.resolve(null)
+  ]);
+
+  if (oeRes?.thumbnail_url) {
+    foundCover = upgradeSpotifyImageHiRes(oeRes.thumbnail_url);
   }
 
-  // Engine 2: Deezer Track Search (500x500)
+  const bestIt = itRes?.results?.[0];
+  if (bestIt) {
+    if (!foundYear && bestIt.releaseDate) {
+      foundYear = String(bestIt.releaseDate).slice(0, 4);
+    }
+    if (!foundGenre && bestIt.primaryGenreName) {
+      foundGenre = String(bestIt.primaryGenreName).trim();
+    }
+    if (!foundCover && bestIt.artworkUrl100) {
+      foundCover = bestIt.artworkUrl100
+        .replace('100x100bb', '600x600bb')
+        .replace('100x100', '600x600');
+    }
+  }
+
+  // Fallback to Deezer if cover is still missing
   if (!foundCover && cleanTitle) {
     try {
-      const q = `${primaryArtist} ${cleanTitle}`.trim();
       const dz = await safeFetchJson(`https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=2`);
-      const best = dz?.data?.[0];
-      if (best?.album) {
-        foundCover = best.album.cover_big || best.album.cover_medium || '';
+      const bestDz = dz?.data?.[0];
+      if (bestDz?.album) {
+        foundCover = bestDz.album.cover_big || bestDz.album.cover_medium || '';
       }
     } catch {}
   }
 
-  // Engine 3: iTunes Search API (600x600)
-  if (!foundCover && cleanTitle) {
-    try {
-      const q = `${primaryArtist} ${cleanTitle}`.trim();
-      const it = await safeFetchJson(
-        `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=2`
-      );
-      const bestIt = it?.results?.[0];
-      if (bestIt?.artworkUrl100) {
-        foundCover = bestIt.artworkUrl100
-          .replace('100x100bb', '600x600bb')
-          .replace('100x100', '600x600');
-      }
-    } catch {}
-  }
+  const out = {
+    cover: foundCover,
+    year: foundYear,
+    genre: foundGenre
+  };
 
   if (foundCover && env?.SONARSYNC_CACHE) {
-    await env.SONARSYNC_CACHE.put(cacheKey, foundCover, { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => {});
+    await env.SONARSYNC_CACHE.put(cacheKey, JSON.stringify(out), {
+      expirationTtl: 60 * 60 * 24 * 30
+    }).catch(() => {});
   }
 
-  return foundCover;
+  return out;
 }
 
 async function hydrateTrackCoversBatch(tracksInput, env) {
-  const slice = (tracksInput || []).slice(0, 30);
-  const CONCURRENCY = 8;
+  const slice = (tracksInput || []).slice(0, 25);
+  const CONCURRENCY = 7;
   const coverMap = {};
+  const metaMap = {};
 
   for (let i = 0; i < slice.length; i += CONCURRENCY) {
     const chunk = slice.slice(i, i + CONCURRENCY);
     await Promise.all(
       chunk.map(async (trk) => {
-        const cov = await resolveSingleTrackCover(trk, env);
-        if (cov && trk.id) {
-          coverMap[trk.id] = cov;
+        const info = await resolveSingleTrackMeta(trk, env);
+        if (trk.id) {
+          if (info.cover) coverMap[trk.id] = info.cover;
+          if (info.cover || info.year || info.genre) {
+            metaMap[trk.id] = info;
+          }
         }
       })
     );
   }
-  return coverMap;
+  return { covers: coverMap, meta: metaMap };
 }
 
 async function resolveSpotifyPublicUrl(rawUrl, env) {
@@ -1076,6 +1108,7 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
           if (rawList.length > 0) {
             // Instant render: every track starts with `cover` (main playlist/album cover) right away,
             // and for playlists `needsCoverHydration: true` lets the browser load individual song covers in the background!
+            const spReleaseYear = entity.releaseDate?.isoString ? entity.releaseDate.isoString.slice(0, 4) : '';
             const tracks = rawList.map((item, idx) => {
               const spTrkId = extractSpotifyTrackId(item.uri || item.uid || item.id || '');
               return {
@@ -1084,6 +1117,7 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
                 trackNumber: idx + 1,
                 title: item.title,
                 artist: item.subtitle ? item.subtitle.replace(/\u00a0/g, ' ') : mainArtist,
+                year: spReleaseYear,
                 durationMs: item.duration || 0,
                 cover,
                 needsCoverHydration: entityType === 'playlist'

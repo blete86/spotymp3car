@@ -2,6 +2,7 @@ import SyncCloudButton from './SyncCloudButton';
 import React from 'react';
 import {
   Disc3,
+  PlayCircle,
   PackageCheck,
   ListMusic,
   CarFront,
@@ -37,6 +38,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
     setActiveMyListId,
     playerQueue,
     playerIndex,
+    playbackSession,
     syncStatus,
     lastSyncedAt,
     syncNow,
@@ -51,6 +53,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
 
   const navItems = [
     { id: 'workspace', label: 'Descubrir & CDs', Icon: Disc3, badge: 0 },
+    { id: 'playing', label: 'Reproducción', Icon: PlayCircle, badge: playbackSession?.queue?.length || 0 },
     { id: 'mylists', label: 'Mis Listas', Icon: ListMusic, badge: totalAllMyListsTracks },
     { id: 'crate', label: 'Bandejas JD', Icon: PackageCheck, badge: totalAllCratesTracks },
     { id: 'caraudio', label: 'CarAudio USB', Icon: CarFront, badge: 0 },
@@ -103,7 +106,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
               <span className="font-extrabold text-lg tracking-tight block leading-none">
                 Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
               </span>
-              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v2.2</span>
+              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v2.3</span>
             </div>
           </div>
 
@@ -173,7 +176,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
                 >
                   <span className="truncate font-medium">
                     <span style={{ color: 'var(--accent-primary)' }}>
-                      {l.id === myListsState.defaultListId ? '♫ ' : '• '}
+                      {l.id === 'mylist-favs' ? '♥ ' : l.id === myListsState.defaultListId ? '♫ ' : '• '}
                     </span>
                     {l.name}
                   </span>

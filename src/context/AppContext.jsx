@@ -33,6 +33,8 @@ const STORAGE_KEYS = {
   SIDEBAR_GLASS: 'sonarsync_sidebar_glass_v1',
   THEME_COLORS: 'sonarsync_theme_colors_v1',
   COVER_URL_CACHE: 'sonarsync_cover_urls_v1',
+  RESOLVED_URLS: 'sonarsync_resolved_urls_v1',
+  PLAYBACK_SESSION: 'sonarsync_playback_session_v1',
   USER_STATS: 'sonarsync_user_stats_v1',
   QUOTA: 'sonarsync_quota_v3'
 };
@@ -529,28 +531,98 @@ export function AppProvider({ children }) {
 
   const [pendingCratePackage, setPendingCratePackage] = useState(null);
 
-  // Mis Listas State
+  // Normalize Mis Listas to ALWAYS ensure the permanent, non-deletable "Favoritas" list (`mylist-favs`) exists at the top!
+  const normalizeMyLists = (raw) => {
+    const baseLists = Array.isArray(raw?.lists) ? [...raw.lists] : [];
+    const favIdx = baseLists.findIndex((l) => l.id === 'mylist-favs');
+    let favList;
+    if (favIdx >= 0) {
+      favList = {
+        ...baseLists[favIdx],
+        id: 'mylist-favs',
+        name: 'Favoritas',
+        isProtected: true,
+        tracks: Array.isArray(baseLists[favIdx].tracks) ? baseLists[favIdx].tracks : []
+      };
+      baseLists.splice(favIdx, 1);
+    } else {
+      favList = { id: 'mylist-favs', name: 'Favoritas', isProtected: true, tracks: [] };
+    }
+    const lists = [favList, ...baseLists];
+    return {
+      lists,
+      defaultListId: raw?.defaultListId || 'mylist-favs',
+      activeListId: raw?.activeListId || raw?.defaultListId || 'mylist-favs'
+    };
+  };
+
   const [myListsState, setMyListsState] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.PLAYLISTS));
-      if (saved && Array.isArray(saved.lists) && saved.lists.length > 0) {
-        return {
-          lists: saved.lists,
-          defaultListId: saved.defaultListId || saved.lists[0].id,
-          activeListId: saved.activeListId || saved.defaultListId || saved.lists[0].id
-        };
-      }
+      if (saved) return normalizeMyLists(saved);
     } catch {}
-    return {
-      lists: [{ id: 'mylist-favs', name: 'Mis Favoritas', tracks: [] }],
-      defaultListId: 'mylist-favs',
-      activeListId: 'mylist-favs'
-    };
+    return normalizeMyLists(null);
   });
 
   const [pendingListPayload, setPendingListPayload] = useState(null);
 
-  // Playback Control Deck
+  // Persistent Resolved YouTube URL Dictionary (so playing a song NEVER asks for its YouTube URL a second time!)
+  const [resolvedUrlCache, setResolvedUrlCache] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEYS.RESOLVED_URLS)) || {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.RESOLVED_URLS, JSON.stringify(resolvedUrlCache));
+      idbSet(STORAGE_KEYS.RESOLVED_URLS, resolvedUrlCache);
+    } catch {}
+  }, [resolvedUrlCache]);
+
+  const makeTrackNormKey = useCallback((artist = '', title = '') => {
+    return `${String(artist || '').trim().toLowerCase()}::${String(title || '').trim().toLowerCase()}`;
+  }, []);
+
+  const lookupResolvedYtMatch = useCallback(
+    (artist, title) => {
+      if (!title) return null;
+      const k = makeTrackNormKey(artist, title);
+      return resolvedUrlCache[k] || null;
+    },
+    [resolvedUrlCache, makeTrackNormKey]
+  );
+
+  // Persistent Playback Session ("Reproducción" section) — survives tab navigation, refresh, and STOP so user can inspect played/current/upcoming tracks and resume anytime!
+  const [playbackSession, setPlaybackSession] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.PLAYBACK_SESSION));
+      if (saved && Array.isArray(saved.queue) && saved.queue.length > 0) {
+        return saved;
+      }
+    } catch {}
+    return {
+      sourceTitle: '',
+      sourceSubtitle: '',
+      sourceCover: '',
+      queue: [],
+      lastIndex: 0,
+      playedIndices: [],
+      isStopped: true,
+      updatedAt: null
+    };
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.PLAYBACK_SESSION, JSON.stringify(playbackSession));
+      idbSet(STORAGE_KEYS.PLAYBACK_SESSION, playbackSession);
+    } catch {}
+  }, [playbackSession]);
+
+  // Active Bottom Playback Control Deck (hidden when stopped, while `playbackSession` stays alive in Reproducción section!)
   const [playerQueue, setPlayerQueue] = useState([]);
   const [playerIndex, setPlayerIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -745,9 +817,11 @@ export function AppProvider({ children }) {
         }
         if (!localStorage.getItem(STORAGE_KEYS.PLAYLISTS)) {
           const idbPl = await idbGet(STORAGE_KEYS.PLAYLISTS);
-          if (idbPl?.lists?.length) setMyListsState(idbPl);
+          if (idbPl?.lists?.length) setMyListsState(normalizeMyLists(idbPl));
         }
         if (!localStorage.getItem(STORAGE_KEYS.USER_STATS)) { const idbSt = await idbGet(STORAGE_KEYS.USER_STATS); if (idbSt) setUserStats((p) => ({ ...p, ...idbSt })); }
+        if (!localStorage.getItem(STORAGE_KEYS.RESOLVED_URLS)) { const idbRu = await idbGet(STORAGE_KEYS.RESOLVED_URLS); if (idbRu) setResolvedUrlCache(idbRu); }
+        if (!localStorage.getItem(STORAGE_KEYS.PLAYBACK_SESSION)) { const idbPs = await idbGet(STORAGE_KEYS.PLAYBACK_SESSION); if (idbPs?.queue?.length) setPlaybackSession(idbPs); }
         if (!localStorage.getItem(STORAGE_KEYS.HISTORY)) {
           const idbHi = await idbGet(STORAGE_KEYS.HISTORY);
           if (Array.isArray(idbHi) && idbHi.length) setHistory(idbHi);
@@ -1025,6 +1099,8 @@ export function AppProvider({ children }) {
       themeColorsMap,
       crateState,
       myListsState,
+      resolvedUrlCache,
+      playbackSession,
       history,
       refreshJDStatus,
       showToast
@@ -1131,35 +1207,178 @@ export function AppProvider({ children }) {
     [config]
   );
 
-  const propagateResolvedUrl = useCallback((artist, title, ytMatch) => {
-    if (!ytMatch?.url || !title) return;
-    const normA = (artist || '').trim().toLowerCase();
-    const normT = title.trim().toLowerCase();
+  const propagateResolvedUrl = useCallback(
+    (artist, title, ytMatch, alternatives = []) => {
+      if (!ytMatch?.url || !title) return;
+      const normA = (artist || '').trim().toLowerCase();
+      const normT = title.trim().toLowerCase();
+      const normKey = `${normA}::${normT}`;
 
-    setMyListsState((prev) => {
-      let changed = false;
-      const nextLists = prev.lists.map((lst) => {
-        let listChanged = false;
-        const nextTracks = lst.tracks.map((trk) => {
-          if (
-            !trk.url &&
-            trk.title?.trim().toLowerCase() === normT &&
-            (!normA || trk.artist?.trim().toLowerCase() === normA)
-          ) {
-            changed = true;
-            listChanged = true;
+      const matchRecord = {
+        url: ytMatch.url,
+        videoId: ytMatch.videoId,
+        title: ytMatch.title || title,
+        channel: ytMatch.channel || 'YouTube',
+        durationSec: ytMatch.durationSec || 0,
+        durationText: ytMatch.durationText || '',
+        precision: ytMatch.precision || 'match',
+        alternatives: Array.isArray(alternatives) ? alternatives : []
+      };
+
+      // 1. Save in permanent Resolved URL Cache (capped at 1500 entries so it stays lightweight)
+      setResolvedUrlCache((prev) => {
+        const next = { ...prev, [normKey]: matchRecord };
+        const keys = Object.keys(next);
+        if (keys.length > 1500) {
+          for (const dk of keys.slice(0, keys.length - 1500)) delete next[dk];
+        }
+        return next;
+      });
+
+      const matchesSong = (trk) =>
+        trk?.title?.trim().toLowerCase() === normT &&
+        (!normA || !trk.artist || trk.artist.trim().toLowerCase() === normA);
+
+      // 2. Immediately update `currentCollection` in Descubrir so the YouTube URL & badge appear right on the song row!
+      setCurrentCollection((prev) => {
+        if (!prev?.tracks?.length) return prev;
+        let hit = false;
+        const nextTracks = prev.tracks.map((trk) => {
+          if (matchesSong(trk) && (!trk.ytMatch?.url || trk.ytMatch.videoId !== matchRecord.videoId)) {
+            hit = true;
             return {
               ...trk,
-              url: ytMatch.url,
-              videoId: ytMatch.videoId,
-              ytTitle: ytMatch.title
+              ytMatch: matchRecord,
+              alternatives: matchRecord.alternatives.length ? matchRecord.alternatives : trk.alternatives || [],
+              matchStatus: 'matched'
             };
           }
           return trk;
         });
-        return listChanged ? { ...lst, tracks: nextTracks } : lst;
+        return hit ? { ...prev, tracks: nextTracks } : prev;
+      });
+
+      // 3. Update `artistView.playlistCollection` if active
+      setArtistView((prev) => {
+        if (!prev?.playlistCollection?.tracks?.length) return prev;
+        let hit = false;
+        const nextTracks = prev.playlistCollection.tracks.map((trk) => {
+          if (matchesSong(trk) && !trk.ytMatch?.url) {
+            hit = true;
+            return {
+              ...trk,
+              ytMatch: matchRecord,
+              alternatives: matchRecord.alternatives,
+              matchStatus: 'matched'
+            };
+          }
+          return trk;
+        });
+        return hit
+          ? { ...prev, playlistCollection: { ...prev.playlistCollection, tracks: nextTracks } }
+          : prev;
+      });
+
+      // 4. Update `myListsState` (Favoritas & all personal lists)
+      setMyListsState((prev) => {
+        let changed = false;
+        const nextLists = prev.lists.map((lst) => {
+          let listChanged = false;
+          const nextTracks = lst.tracks.map((trk) => {
+            if (!trk.url && matchesSong(trk)) {
+              changed = true;
+              listChanged = true;
+              return {
+                ...trk,
+                url: matchRecord.url,
+                videoId: matchRecord.videoId,
+                ytTitle: matchRecord.title
+              };
+            }
+            return trk;
+          });
+          return listChanged ? { ...lst, tracks: nextTracks } : lst;
+        });
+        return changed ? { ...prev, lists: nextLists } : prev;
+      });
+
+      // 5. Update active `playerQueue` & persistent `playbackSession`
+      setPlayerQueue((prev) =>
+        prev.map((trk) =>
+          matchesSong(trk) && !trk.url
+            ? { ...trk, url: matchRecord.url, videoId: matchRecord.videoId, ytTitle: matchRecord.title }
+            : trk
+        )
+      );
+
+      setPlaybackSession((prev) => {
+        if (!prev?.queue?.length) return prev;
+        let hit = false;
+        const nextQ = prev.queue.map((trk) => {
+          if (matchesSong(trk) && !trk.url) {
+            hit = true;
+            return {
+              ...trk,
+              url: matchRecord.url,
+              videoId: matchRecord.videoId,
+              ytTitle: matchRecord.title
+            };
+          }
+          return trk;
+        });
+        return hit ? { ...prev, queue: nextQ } : prev;
+      });
+    },
+    []
+  );
+
+  // Propagate Year & Genre metadata across Mis Listas and Reproducción whenever background hydration enriches a song!
+  const propagateTrackMetadata = useCallback((metaByTrackKey = {}) => {
+    const entries = Object.entries(metaByTrackKey);
+    if (!entries.length) return;
+
+    setMyListsState((prev) => {
+      let changed = false;
+      const nextLists = prev.lists.map((lst) => {
+        let lChanged = false;
+        const nextTracks = lst.tracks.map((t) => {
+          const k = `${(t.artist || '').trim().toLowerCase()}::${(t.title || '').trim().toLowerCase()}`;
+          const info = metaByTrackKey[k];
+          if (info && ((!t.year && info.year) || (!t.genre && info.genre) || (!t.cover && info.cover))) {
+            changed = true;
+            lChanged = true;
+            return {
+              ...t,
+              year: t.year || info.year || '',
+              genre: t.genre || info.genre || '',
+              cover: t.cover || info.cover || ''
+            };
+          }
+          return t;
+        });
+        return lChanged ? { ...lst, tracks: nextTracks } : lst;
       });
       return changed ? { ...prev, lists: nextLists } : prev;
+    });
+
+    setPlaybackSession((prev) => {
+      if (!prev?.queue?.length) return prev;
+      let changed = false;
+      const nextQ = prev.queue.map((t) => {
+        const k = `${(t.artist || '').trim().toLowerCase()}::${(t.title || '').trim().toLowerCase()}`;
+        const info = metaByTrackKey[k];
+        if (info && ((!t.year && info.year) || (!t.genre && info.genre) || (!t.cover && info.cover))) {
+          changed = true;
+          return {
+            ...t,
+            year: t.year || info.year || '',
+            genre: t.genre || info.genre || '',
+            cover: t.cover || info.cover || ''
+          };
+        }
+        return t;
+      });
+      return changed ? { ...prev, queue: nextQ } : prev;
     });
   }, []);
 
@@ -1369,6 +1588,10 @@ export function AppProvider({ children }) {
   }, [showToast]);
 
   const renameMyList = useCallback((id, newName) => {
+    if (id === 'mylist-favs') {
+      showToast('La lista fija "Favoritas" no se puede renombrar.', 'info');
+      return;
+    }
     const clean = (newName || '').trim();
     if (!clean) return;
     setMyListsState((prev) => ({
@@ -1412,13 +1635,13 @@ export function AppProvider({ children }) {
   }, []);
 
   const deleteMyList = useCallback((id) => {
+    if (id === 'mylist-favs') {
+      showToast('La lista "Favoritas" es permanente y no se puede eliminar.', 'error');
+      return;
+    }
     setMyListsState((prev) => {
-      if (prev.lists.length <= 1) {
-        showToast('Debe existir al menos una lista en Mis Listas.', 'error');
-        return prev;
-      }
       const rem = prev.lists.filter((l) => l.id !== id);
-      const nextDef = prev.defaultListId === id ? rem[0].id : prev.defaultListId;
+      const nextDef = prev.defaultListId === id ? 'mylist-favs' : prev.defaultListId;
       const nextAct = prev.activeListId === id ? nextDef : prev.activeListId;
       return { lists: rem, defaultListId: nextDef, activeListId: nextAct };
     });
@@ -1449,18 +1672,24 @@ export function AppProvider({ children }) {
             const incomingVid = raw.videoId || raw.ytMatch?.videoId || '';
             const incomingYtTitle = raw.ytTitle || raw.ytMatch?.title || '';
 
+            const cachedYt = resolvedUrlCache[key];
+            const finalUrl = incomingUrl || cachedYt?.url || '';
+            const finalVid = incomingVid || cachedYt?.videoId || '';
+            const finalYtTitle = incomingYtTitle || cachedYt?.title || '';
+
             if (existingMap.has(key)) {
               const prevTrk = existingMap.get(key);
-              if (!prevTrk.url && incomingUrl) {
-                const idx = merged.findIndex((m) => m.id === prevTrk.id);
-                if (idx >= 0) {
-                  merged[idx] = {
-                    ...prevTrk,
-                    url: incomingUrl,
-                    videoId: incomingVid,
-                    ytTitle: incomingYtTitle
-                  };
-                }
+              const idx = merged.findIndex((m) => m.id === prevTrk.id);
+              if (idx >= 0) {
+                merged[idx] = {
+                  ...prevTrk,
+                  year: prevTrk.year || raw.year || '',
+                  genre: prevTrk.genre || raw.genre || '',
+                  cover: prevTrk.cover || raw.cover || '',
+                  url: prevTrk.url || finalUrl,
+                  videoId: prevTrk.videoId || finalVid,
+                  ytTitle: prevTrk.ytTitle || finalYtTitle
+                };
               }
             } else {
               const newEntry = {
@@ -1468,11 +1697,13 @@ export function AppProvider({ children }) {
                 title: raw.title || 'Canción',
                 artist: raw.artist || '',
                 album: raw.album || '',
+                year: raw.year || '',
+                genre: raw.genre || '',
                 cover: raw.cover || '',
                 durationMs: raw.durationMs || 0,
-                url: incomingUrl,
-                videoId: incomingVid,
-                ytTitle: incomingYtTitle
+                url: finalUrl,
+                videoId: finalVid,
+                ytTitle: finalYtTitle
               };
               merged.push(newEntry);
               existingMap.set(key, newEntry);
@@ -1484,7 +1715,67 @@ export function AppProvider({ children }) {
     });
 
     showToast(`Guardadas en "${listName}"`, 'success');
-  }, [myListsState.defaultListId, showToast]);
+  }, [myListsState.defaultListId, resolvedUrlCache, showToast]);
+
+  // Direct Heart Favorite Check & Toggle -> Permanent 'Favoritas' list (`mylist-favs`)
+  const favTrackKeySet = React.useMemo(() => {
+    const favList = myListsState.lists.find((l) => l.id === 'mylist-favs');
+    const set = new Set();
+    for (const t of favList?.tracks || []) {
+      set.add(`${(t.artist || '').trim().toLowerCase()}::${(t.title || '').trim().toLowerCase()}`);
+    }
+    return set;
+  }, [myListsState.lists]);
+
+  const isFavoriteTrack = useCallback(
+    (track) => {
+      if (!track?.title) return false;
+      const key = `${(track.artist || '').trim().toLowerCase()}::${track.title.trim().toLowerCase()}`;
+      return favTrackKeySet.has(key);
+    },
+    [favTrackKeySet]
+  );
+
+  const toggleFavoriteTrack = useCallback(
+    (track) => {
+      if (!track?.title) return;
+      const key = `${(track.artist || '').trim().toLowerCase()}::${track.title.trim().toLowerCase()}`;
+      const alreadyFav = favTrackKeySet.has(key);
+
+      if (alreadyFav) {
+        setMyListsState((prev) => ({
+          ...prev,
+          lists: prev.lists.map((l) =>
+            l.id === 'mylist-favs'
+              ? {
+                  ...l,
+                  tracks: l.tracks.filter(
+                    (t) =>
+                      `${(t.artist || '').trim().toLowerCase()}::${(t.title || '').trim().toLowerCase()}` !== key
+                  )
+                }
+              : l
+          )
+        }));
+        showToast(`Quitada de Favoritas: ${track.title}`, 'info');
+      } else {
+        addTracksToMyList([track], 'mylist-favs');
+      }
+    },
+    [favTrackKeySet, addTracksToMyList, showToast]
+  );
+
+  // Allow manual editing of Year & Genre on any track in Mis Listas
+  const updateTrackMetaInMyList = useCallback((listId, trackId, patch) => {
+    setMyListsState((prev) => ({
+      ...prev,
+      lists: prev.lists.map((l) =>
+        l.id === listId
+          ? { ...l, tracks: l.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)) }
+          : l
+      )
+    }));
+  }, []);
 
   const requestAddToMyList = useCallback((tracksArray, labelTitle = 'Selección') => {
     if (!tracksArray?.length) {
@@ -1510,16 +1801,46 @@ export function AppProvider({ children }) {
     }));
   }, []);
 
-  // Playback Controls
+  // Playback Controls — Checks `resolvedUrlCache` FIRST so a song is NEVER requested twice, and immediately writes resolved URLs back to the song row!
   const ensureTrackPlayable = useCallback(
     async (track) => {
-      if (track.videoId) return track;
-      if (track.url && track.url.includes('v=')) {
-        try {
-          const vid = new URL(track.url).searchParams.get('v');
-          if (vid) return { ...track, videoId: vid };
-        } catch {}
+      const existingVid =
+        track.videoId ||
+        track.ytMatch?.videoId ||
+        (track.url && track.url.includes('v=')
+          ? (() => {
+              try {
+                return new URL(track.url).searchParams.get('v');
+              } catch {
+                return '';
+              }
+            })()
+          : '');
+      const existingUrl = track.url || track.ytMatch?.url || (existingVid ? `https://www.youtube.com/watch?v=${existingVid}` : '');
+
+      if (existingVid && existingUrl) {
+        propagateResolvedUrl(track.artist, track.title, {
+          url: existingUrl,
+          videoId: existingVid,
+          title: track.ytTitle || track.ytMatch?.title || track.title,
+          channel: track.ytMatch?.channel || 'YouTube',
+          precision: track.ytMatch?.precision || 'match'
+        });
+        return { ...track, videoId: existingVid, url: existingUrl };
       }
+
+      // Check permanent local `resolvedUrlCache` before touching the Worker!
+      const cachedMatch = lookupResolvedYtMatch(track.artist, track.title);
+      if (cachedMatch?.videoId) {
+        propagateResolvedUrl(track.artist, track.title, cachedMatch, cachedMatch.alternatives || []);
+        return {
+          ...track,
+          videoId: cachedMatch.videoId,
+          url: cachedMatch.url,
+          ytTitle: cachedMatch.title
+        };
+      }
+
       const res = await workerFetch('/api/youtube/match', {
         method: 'POST',
         body: JSON.stringify({
@@ -1533,7 +1854,7 @@ export function AppProvider({ children }) {
       if (!res.bestMatch?.videoId) {
         throw new Error(`No se encontró audio en YouTube para "${track.title}"`);
       }
-      propagateResolvedUrl(track.artist, track.title, res.bestMatch);
+      propagateResolvedUrl(track.artist, track.title, res.bestMatch, res.alternatives || []);
       return {
         ...track,
         videoId: res.bestMatch.videoId,
@@ -1541,11 +1862,11 @@ export function AppProvider({ children }) {
         ytTitle: res.bestMatch.title
       };
     },
-    [workerFetch, config.preferMode, propagateResolvedUrl]
+    [workerFetch, config.preferMode, lookupResolvedYtMatch, propagateResolvedUrl]
   );
 
   const playQueueAt = useCallback(
-    async (queueList, startIndex = 0) => {
+    async (queueList, startIndex = 0, sessionMeta = null) => {
       if (!queueList?.length || startIndex < 0 || startIndex >= queueList.length) return;
       try {
         const target = queueList[startIndex];
@@ -1555,6 +1876,40 @@ export function AppProvider({ children }) {
         setPlayerIndex(startIndex);
         setIsPlaying(true);
         logLocalPlay(readyTrack);
+
+        // Persist into "Reproducción" session so changing tabs or hitting STOP never loses your playlist, played songs, or upcoming queue!
+        setPlaybackSession((prev) => {
+          const isSameQueue =
+            !sessionMeta &&
+            prev.queue.length === updatedQueue.length &&
+            prev.queue[0]?.title === updatedQueue[0]?.title;
+
+          const basePlayed = isSameQueue ? prev.playedIndices || [] : [];
+          const nextPlayed = Array.from(new Set([...basePlayed, startIndex]));
+
+          return {
+            sourceTitle:
+              sessionMeta?.title ||
+              (isSameQueue && prev.sourceTitle) ||
+              readyTrack.album ||
+              readyTrack.artist ||
+              'Cola en Reproducción',
+            sourceSubtitle:
+              sessionMeta?.subtitle ||
+              (isSameQueue && prev.sourceSubtitle) ||
+              `${updatedQueue.length} pistas en cola`,
+            sourceCover:
+              sessionMeta?.cover ||
+              (isSameQueue && prev.sourceCover) ||
+              readyTrack.cover ||
+              '',
+            queue: updatedQueue,
+            lastIndex: startIndex,
+            playedIndices: nextPlayed,
+            isStopped: false,
+            updatedAt: Date.now()
+          };
+        });
       } catch (err) {
         showToast(err.message || 'No se pudo reproducir la pista', 'error');
       }
@@ -1563,8 +1918,12 @@ export function AppProvider({ children }) {
   );
 
   const playSingleTrack = useCallback(
-    async (track) => {
-      await playQueueAt([track], 0);
+    async (track, metaTitle = '') => {
+      await playQueueAt([track], 0, {
+        title: metaTitle || `${track.artist ? track.artist + ' — ' : ''}${track.title}`,
+        subtitle: 'Reproducción individual',
+        cover: track.cover || ''
+      });
     },
     [playQueueAt]
   );
@@ -1587,11 +1946,45 @@ export function AppProvider({ children }) {
     await playQueueAt(playerQueue, prevIdx);
   }, [playerQueue, playerIndex, playQueueAt]);
 
+  // STOP hides the bottom MiniPlayer bar, while preserving `playbackSession` in the Reproducción section ready to continue!
   const stopPlayback = useCallback(() => {
     setIsPlaying(false);
     setPlayerIndex(-1);
     setPlayerQueue([]);
+    setPlaybackSession((prev) =>
+      prev?.queue?.length ? { ...prev, isStopped: true, updatedAt: Date.now() } : prev
+    );
   }, []);
+
+  const resumePlaybackSession = useCallback(
+    async (customIndex = null) => {
+      if (!playbackSession?.queue?.length) return;
+      const idx =
+        customIndex !== null
+          ? customIndex
+          : Math.min(playbackSession.queue.length - 1, Math.max(0, playbackSession.lastIndex || 0));
+      await playQueueAt(playbackSession.queue, idx, {
+        title: playbackSession.sourceTitle,
+        subtitle: playbackSession.sourceSubtitle,
+        cover: playbackSession.sourceCover
+      });
+    },
+    [playbackSession, playQueueAt]
+  );
+
+  const clearPlaybackSession = useCallback(() => {
+    stopPlayback();
+    setPlaybackSession({
+      sourceTitle: '',
+      sourceSubtitle: '',
+      sourceCover: '',
+      queue: [],
+      lastIndex: 0,
+      playedIndices: [],
+      isStopped: true,
+      updatedAt: null
+    });
+  }, [stopPlayback]);
 
   // Storage & JSON Backup
   const enablePersistentStorage = useCallback(async () => {
@@ -1632,6 +2025,8 @@ export function AppProvider({ children }) {
       config,
       crateState,
       myListsState,
+      resolvedUrlCache,
+      playbackSession,
       history,
       userStats,
       quotaStats
@@ -1681,7 +2076,9 @@ export function AppProvider({ children }) {
       if (parsed.themeColorsMap) setThemeColorsMap(parsed.themeColorsMap);
       if (parsed.config) setConfig((prev) => ({ ...prev, ...parsed.config }));
       if (parsed.crateState?.crates?.length) setCrateState(parsed.crateState);
-      if (parsed.myListsState?.lists?.length) setMyListsState(parsed.myListsState);
+      if (parsed.myListsState?.lists?.length) setMyListsState(normalizeMyLists(parsed.myListsState));
+      if (parsed.resolvedUrlCache) setResolvedUrlCache(parsed.resolvedUrlCache);
+      if (parsed.playbackSession?.queue) setPlaybackSession(parsed.playbackSession);
       if (Array.isArray(parsed.history)) setHistory(parsed.history);
       if (parsed.userStats && typeof parsed.userStats === 'object') setUserStats((prev) => ({ ...prev, ...parsed.userStats }));
       await refreshStorageTelemetry();
@@ -1756,6 +2153,9 @@ export function AppProvider({ children }) {
         estimatedDailyQuota,
         workerFetch,
         propagateResolvedUrl,
+        propagateTrackMetadata,
+        resolvedUrlCache,
+        lookupResolvedYtMatch,
         syncStatus,
         hasUnsyncedChanges,
         lastSyncedAt,
@@ -1810,6 +2210,9 @@ export function AppProvider({ children }) {
         requestAddToMyList,
         removeTrackFromMyList,
         clearMyList,
+        isFavoriteTrack,
+        toggleFavoriteTrack,
+        updateTrackMetaInMyList,
         playerQueue,
         setPlayerQueue,
         playerIndex,
@@ -1824,6 +2227,9 @@ export function AppProvider({ children }) {
         playNext,
         playPrev,
         stopPlayback,
+        playbackSession,
+        resumePlaybackSession,
+        clearPlaybackSession,
         storageInfo,
         refreshStorageTelemetry,
         enablePersistentStorage,

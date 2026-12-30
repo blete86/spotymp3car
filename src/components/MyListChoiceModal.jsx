@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ListPlus, Check, X, Star, Music2 } from 'lucide-react';
+import { ListPlus, Check, X, Star, Heart, Music2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
 export default function MyListChoiceModal() {
@@ -81,6 +81,7 @@ export default function MyListChoiceModal() {
                   className="flex-1 text-left min-w-0"
                 >
                   <div className="flex items-center gap-2">
+                    {lst.id === 'mylist-favs' && <Heart className="w-3.5 h-3.5 fill-current text-rose-500 shrink-0" />}
                     <span className="text-sm font-bold truncate">{lst.name}</span>
                     {isDef && (
                       <span

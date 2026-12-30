@@ -9,18 +9,25 @@ Aplicación web progresiva (**PWA**) 100 % alojada en **GitHub Pages**, respalda
 ### A. Publicar o actualizar Frontend en GitHub Pages
 1. En tu repositorio de GitHub verifica en **Settings → Pages → Source** que esté seleccionado **GitHub Actions**.
 2. Abre **github.dev** pulsando `.` en tu repositorio.
-3. Descomprime `sonarsync_project_v2.2.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
+3. Descomprime `sonarsync_project_v2.3.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
 4. Haz **Commit & Push**. En ~45 segundos GitHub Actions publicará la nueva versión.
 
 ### B. Actualizar Backend en Cloudflare Worker
 1. Entra en `dash.cloudflare.com` → **Workers & Pages** → tu Worker → **Edit code**.
-2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.2) y pulsa **Deploy**.
+2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.3) y pulsa **Deploy**.
 
 ---
 
 ## Historial Autoincremental de Revisiones (Changelog Acumulativo)
 
-* **v2.2 (Actual) — Dashboard Musical + Presentación Animada SonarSync Wrapped y Búsqueda Híbrida de Playlists con Insignia de Origen:**
+* **v2.3 (Actual) — Nueva Sección `Reproducción` Persistente, Lista Fija `Favoritas` con Corazón 1-Clic, Checks Universales, Filtros por Artista/Año/Género y Enlaces Guardados al Reproducir:**
+  - **Enlace de YouTube Guardado al Instante al Reproducir (Cero Dobles Peticiones):** Al reproducir cualquier canción cuya URL aún no se había buscado, el enlace obtenido se inyecta de inmediato en la propia fila de la canción (mostrando insignia de coincidencia, enlace directo y alternativas) y queda registrado en el diccionario persistente `resolvedUrlCache`, evitando volver a pedirlo una segunda vez.
+  - **Casillas de Selección como `Checks` en Todos los Temas + Lista Fija `Favoritas` con Botón Corazón (`♥`):**
+    - Sustituidos los corazones de selección izquierda por **casillas `Check` (`☑ / ☐`)** en todos los temas.
+    - Creada dentro de **Mis Listas** la lista permanente e imborrable **`Favoritas`**, y añadido un icono de **corazón (`♥`)** junto a los botones de *Reproducir* y *Añadir a lista* (además del reproductor inferior) que añade o quita la canción directamente en *Favoritas* en un solo clic.
+  - **Metadatos de Año y Género en Canciones + Filtros Dinámicos en Listas:** El Worker (`worker/worker.js` v2.3) enriquece las pistas con su **Año de lanzamiento** y **Género musical** (vía catálogos iTunes / Deezer / MusicBrainz en segundo plano), permitiendo filtrar cualquier lista de *Mis Listas* por **Artista**, **Año**, **Género** y texto libre (además de poder editarlos manualmente).
+  - **Nueva Sección `Reproducción` (`NowPlayingPanel.jsx`):** Conserva de forma persistente la playlist, álbum o artista en reproducción aunque cambies de sección o vuelvas a *Descubrir* limpio. Permite consultar la **Cola Completa**, las canciones **Ya Escuchadas** y las **Próximas**, e incluye el modo de parada con conservación de sesión para que tras pulsar **`Stop`** puedas entrar en *Reproducción* y pulsar **Continuar desde #N** exactamente donde lo dejaste.
+* **v2.2 — Dashboard Musical + Presentación Animada SonarSync Wrapped y Búsqueda Híbrida de Playlists con Insignia de Origen:**
   - **Nueva Sección `Dashboard` (ubicada justo antes de *Ajustes*) + `SonarSync Wrapped` Lanzable con Botón Magnético:**
     - Panel editorial sin recuadros genéricos con contadores animados por inercia física (*Spring Counters*), curva suave SVG de actividad de los últimos 14 días, embudo de colección (*Descubiertas → Mis Listas → Bandejas JD → CarAudio USB*), pestañas deslizantes y botón magnético 3D que abre la experiencia **SonarSync Wrapped**.
     - **Presentación Animada `SonarSync Wrapped` (`WrappedModal.jsx`):** Historia interactiva de 5 capítulos con fondos fotográficos realistas animados (*Ken-Burns zoom*), barras superiores de progreso tipo *Stories*, opción de hacer sonar tu canción #1 de fondo y descarga directa de tu **Tarjeta Resumen Wrapped en `.PNG`** generada en Canvas 100 % en local.

@@ -2,6 +2,7 @@ import SyncCloudButton from './SyncCloudButton';
 import React from 'react';
 import {
   Disc3,
+  PlayCircle,
   ListMusic,
   PackageCheck,
   CarFront,
@@ -29,6 +30,7 @@ export default function Header({ activeTab, onNavigate }) {
     totalConfiguredKeys,
     totalAllCratesTracks,
     totalAllMyListsTracks,
+    playbackSession,
     syncStatus,
     lastSyncedAt,
     syncNow,
@@ -44,6 +46,7 @@ export default function Header({ activeTab, onNavigate }) {
 
   const navItems = [
     { id: 'workspace', label: 'Buscador', Icon: Disc3, badge: 0 },
+    { id: 'playing', label: 'Reproducción', Icon: PlayCircle, badge: playbackSession?.queue?.length || 0 },
     { id: 'mylists', label: 'Mis Listas', Icon: ListMusic, badge: totalAllMyListsTracks },
     { id: 'crate', label: 'Bandejas JD', Icon: PackageCheck, badge: totalAllCratesTracks },
     { id: 'caraudio', label: 'CarAudio USB', Icon: CarFront, badge: 0 },
@@ -100,7 +103,7 @@ export default function Header({ activeTab, onNavigate }) {
               Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full theme-surface opacity-75">
-              v2.2
+              v2.3
             </span>
           </div>
         </div>

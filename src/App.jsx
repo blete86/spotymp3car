@@ -7,6 +7,7 @@ import SidebarNav from './components/SidebarNav';
 import SearchBar from './components/SearchBar';
 import TrackList from './components/TrackList';
 import MyListsPanel from './components/MyListsPanel';
+import NowPlayingPanel from './components/NowPlayingPanel';
 import CrateTray from './components/CrateTray';
 import CarAudioFixerPanel from './components/CarAudioFixerPanel';
 import HistoryPanel from './components/HistoryPanel';
@@ -89,6 +90,9 @@ function MainShell() {
           <SearchBar />
           <TrackList />
         </>
+      )}
+      {activeTab === 'playing' && (
+        <NowPlayingPanel onBackToSearch={() => navigateSection('workspace')} />
       )}
       {activeTab === 'mylists' && (
         <MyListsPanel onBackToSearch={() => navigateSection('workspace')} />

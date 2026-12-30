@@ -43,6 +43,8 @@ export default function TrackList() {
     loadingCollection,
     requestAddToCrate,
     requestAddToMyList,
+    isFavoriteTrack,
+    toggleFavoriteTrack,
     updateHistoryStatus,
     recordHistory,
     playQueueAt,
@@ -51,7 +53,7 @@ export default function TrackList() {
 
   const meta = getThemeMeta(theme);
   const isFluidTheme = meta.layout !== 'classic';
-  const useLiquidHeart = meta.id === 'melodies' || meta.id === 'bepop';
+
 
   const [matchingActive, setMatchingActive] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -135,7 +137,11 @@ export default function TrackList() {
   };
 
   const runSmartMatch = async (onlyUnmatched = false) => {
-    const targets = tracks.filter((t) => t.selected && (!onlyUnmatched || !t.ytMatch));
+    const targets = tracks.filter((t) => t.selected && (!onlyUnmatched || !t.ytMatch?.url));
+    if (onlyUnmatched && !targets.length && selectedTracks.length > 0) {
+      showToast('Todas las canciones seleccionadas ya tienen su enlace de YouTube listo.', 'success');
+      return tracks;
+    }
     if (!targets.length) {
       return tracks;
     }
@@ -180,7 +186,7 @@ export default function TrackList() {
             });
 
             if (res.bestMatch) {
-              propagateResolvedUrl(trk.artist, trk.title, res.bestMatch);
+              propagateResolvedUrl(trk.artist, trk.title, res.bestMatch, res.alternatives || []);
             }
 
             const matchObj = {
@@ -299,6 +305,8 @@ export default function TrackList() {
       title: t.title,
       artist: t.artist,
       album: t.album || currentCollection.title,
+      year: t.year || currentCollection.year || '',
+      genre: t.genre || currentCollection.genre || '',
       cover: t.cover || currentCollection.cover,
       durationMs: t.durationMs,
       url: t.ytMatch?.url || '',
@@ -308,12 +316,20 @@ export default function TrackList() {
     requestAddToMyList(normalized, packageName);
   };
 
+  const sessionMetaInfo = {
+    title: packageName,
+    subtitle: `${currentCollection.sourceType} · ${tracks.length} pistas`,
+    cover: artistView?.artist?.picture || currentCollection.cover || ''
+  };
+
   const buildPlayableQueue = () =>
     selectedTracks.map((t) => ({
       id: t.id,
       title: t.title,
       artist: t.artist,
       album: t.album || currentCollection.title,
+      year: t.year || currentCollection.year || '',
+      genre: t.genre || currentCollection.genre || '',
       cover: t.cover || currentCollection.cover,
       durationMs: t.durationMs,
       url: t.ytMatch?.url || '',
@@ -327,7 +343,7 @@ export default function TrackList() {
       showToast('Marca al menos una canción para reproducir.', 'error');
       return;
     }
-    playQueueAt(q, 0);
+    playQueueAt(q, 0, sessionMetaInfo);
   };
 
   const handlePlayTrackInContext = (trk) => {
@@ -336,6 +352,8 @@ export default function TrackList() {
       title: t.title,
       artist: t.artist,
       album: t.album || currentCollection.title,
+      year: t.year || currentCollection.year || '',
+      genre: t.genre || currentCollection.genre || '',
       cover: t.cover || currentCollection.cover,
       durationMs: t.durationMs,
       url: t.ytMatch?.url || '',
@@ -343,7 +361,7 @@ export default function TrackList() {
       ytTitle: t.ytMatch?.title || ''
     }));
     const idx = allList.findIndex((x) => x.id === trk.id);
-    playQueueAt(allList, Math.max(0, idx));
+    playQueueAt(allList, Math.max(0, idx), sessionMetaInfo);
   };
 
   const handleDirectCNL2 = async () => {
@@ -525,7 +543,7 @@ export default function TrackList() {
             {!matchingActive ? (
               <button
                 type="button"
-                onClick={() => runSmartMatch(false)}
+                onClick={() => runSmartMatch(true)}
                 disabled={!selectedTracks.length}
                 className="theme-btn-primary px-5 py-3 text-xs sm:text-sm flex items-center gap-2 shadow-xl"
               >
@@ -693,24 +711,17 @@ export default function TrackList() {
                 <button
                   type="button"
                   onClick={() => toggleTrack(trk.id)}
+                  title={trk.selected ? 'Desmarcar canción' : 'Seleccionar canción'}
                   className="shrink-0 focus:outline-none"
                 >
-                  {useLiquidHeart ? (
-                    <Heart
-                      key={String(trk.selected)}
-                      className={`w-5 h-5 transition-all ${
-                        trk.selected ? 'fill-current animate-liquid' : 'opacity-45 hover:opacity-80'
-                      }`}
-                      style={trk.selected ? { color: 'var(--accent-primary)' } : undefined}
-                    />
-                  ) : trk.selected ? (
+                  {trk.selected ? (
                     <CheckSquare
                       key="on"
-                      className="w-4 h-4 animate-elastic"
+                      className="w-4 h-4 sm:w-5 sm:h-5 animate-elastic"
                       style={{ color: 'var(--accent-primary)' }}
                     />
                   ) : (
-                    <Square className="w-4 h-4 opacity-50" />
+                    <Square className="w-4 h-4 sm:w-5 sm:h-5 opacity-50 hover:opacity-85 transition" />
                   )}
                 </button>
 
@@ -741,8 +752,20 @@ export default function TrackList() {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs opacity-65 truncate">
-                    {trk.artist} • <span className="font-mono">{formatDuration(trk.durationMs)}</span>
+                  <p className="text-xs opacity-65 truncate flex items-center gap-1.5 flex-wrap">
+                    <span className="truncate">{trk.artist}</span>
+                    <span>•</span>
+                    <span className="font-mono">{formatDuration(trk.durationMs)}</span>
+                    {trk.year && (
+                      <span className="px-1.5 py-0.2 rounded text-[10px] font-mono theme-surface opacity-90">
+                        {trk.year}
+                      </span>
+                    )}
+                    {trk.genre && (
+                      <span className="px-1.5 py-0.2 rounded text-[10px] theme-surface opacity-85">
+                        {trk.genre}
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>
@@ -785,18 +808,55 @@ export default function TrackList() {
                   </>
                 )}
 
-                {/* Play in Global Deck (auto-fetches URL if not matched yet!) */}
+                {/* Play in Global Deck (auto-fetches & saves URL right onto the song if not matched yet!) */}
                 <button
                   type="button"
                   onClick={() => handlePlayTrackInContext(trk)}
-                  title="Reproducir en el cuadro de mandos"
+                  title="Reproducir canción"
                   className="p-2 rounded-full theme-surface hover:scale-110 transition"
                   style={{ color: 'var(--accent-primary)' }}
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                 </button>
 
-                {/* Quick Add Single Track to Mis Listas */}
+                {/* Direct 1-Click Heart -> Permanent 'Favoritas' List! */}
+                {(() => {
+                  const favActive = isFavoriteTrack(trk);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        toggleFavoriteTrack({
+                          id: trk.id,
+                          title: trk.title,
+                          artist: trk.artist,
+                          album: trk.album || currentCollection.title,
+                          year: trk.year || currentCollection.year || '',
+                          genre: trk.genre || currentCollection.genre || '',
+                          cover: trk.cover || currentCollection.cover,
+                          durationMs: trk.durationMs,
+                          url: trk.ytMatch?.url || '',
+                          videoId: trk.ytMatch?.videoId || '',
+                          ytTitle: trk.ytMatch?.title || ''
+                        })
+                      }
+                      title={favActive ? 'Quitar de Favoritas' : 'Añadir directo a Favoritas'}
+                      className={`p-2 rounded-full theme-surface hover:scale-110 transition ${
+                        favActive ? '' : 'opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <Heart
+                        key={String(favActive)}
+                        className={`w-3.5 h-3.5 transition-all ${
+                          favActive ? 'fill-current animate-liquid text-rose-500' : ''
+                        }`}
+                        style={favActive ? { color: 'var(--accent-primary)' } : undefined}
+                      />
+                    </button>
+                  );
+                })()}
+
+                {/* Quick Add Single Track to any list in Mis Listas */}
                 <button
                   type="button"
                   onClick={() =>
@@ -807,6 +867,8 @@ export default function TrackList() {
                           title: trk.title,
                           artist: trk.artist,
                           album: trk.album || currentCollection.title,
+                          year: trk.year || currentCollection.year || '',
+                          genre: trk.genre || currentCollection.genre || '',
                           cover: trk.cover || currentCollection.cover,
                           durationMs: trk.durationMs,
                           url: trk.ytMatch?.url || '',
@@ -817,7 +879,7 @@ export default function TrackList() {
                       `${trk.artist} — ${trk.title}`
                     )
                   }
-                  title="Guardar esta canción en Mis Listas"
+                  title="Elegir lista en Mis Listas..."
                   className="p-2 rounded-full theme-surface opacity-75 hover:opacity-100 transition"
                 >
                   <ListPlus className="w-3.5 h-3.5" />

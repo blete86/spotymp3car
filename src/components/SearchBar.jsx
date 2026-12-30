@@ -158,6 +158,8 @@ export default function SearchBar() {
     coverUrlCache,
     lookupCachedCoverUrl,
     rememberCoverUrls,
+    lookupResolvedYtMatch,
+    propagateTrackMetadata,
     currentCollection,
     setCurrentCollection,
     artistView,
@@ -225,6 +227,9 @@ export default function SearchBar() {
       const ck = makeCacheKey(t);
       if (coverUrlCache[ck]) {
         instantHits[t.id] = coverUrlCache[ck];
+        if (!t.year || !t.genre) {
+          networkNeeded.push(t);
+        }
       } else {
         networkNeeded.push(t);
       }
@@ -237,7 +242,7 @@ export default function SearchBar() {
           ...prev,
           tracks: prev.tracks.map((trk) =>
             instantHits[trk.id]
-              ? { ...trk, cover: instantHits[trk.id], needsCoverHydration: false }
+              ? { ...trk, cover: instantHits[trk.id], needsCoverHydration: Boolean(!trk.year || !trk.genre) }
               : trk
           )
         };
@@ -265,16 +270,24 @@ export default function SearchBar() {
           });
           if (cancelled) break;
           const map = res.covers || {};
+          const metaMap = res.meta || {};
 
-          // Save only tiny text URL strings (~75 bytes each) in local cache — zero image blobs in IndexedDB!
           const toCache = {};
+          const metaByNormKey = {};
           for (const item of slice) {
             if (map[item.id]) {
               toCache[makeCacheKey(item)] = map[item.id];
               toCache[`id:${item.id}`] = map[item.id];
             }
+            if (metaMap[item.id]) {
+              const nk = `${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`;
+              metaByNormKey[nk] = metaMap[item.id];
+            }
           }
           rememberCoverUrls(toCache);
+          if (Object.keys(metaByNormKey).length > 0) {
+            propagateTrackMetadata(metaByNormKey);
+          }
 
           const processedSet = new Set(slice.map((s) => s.id));
           setCurrentCollection((prev) => {
@@ -283,9 +296,12 @@ export default function SearchBar() {
               ...prev,
               tracks: prev.tracks.map((trk) => {
                 if (!processedSet.has(trk.id)) return trk;
+                const mInfo = metaMap[trk.id] || {};
                 return {
                   ...trk,
-                  cover: map[trk.id] || trk.cover,
+                  cover: map[trk.id] || mInfo.cover || trk.cover,
+                  year: trk.year || mInfo.year || '',
+                  genre: trk.genre || mInfo.genre || '',
                   needsCoverHydration: false
                 };
               })
@@ -444,21 +460,30 @@ export default function SearchBar() {
       const initialCover = fastCachedCover || t.cover || cachedMainCover || '';
       const stillNeedsHydration = fastCachedCover ? false : Boolean(t.needsCoverHydration);
 
+      const trackArtist = t.artist || collectionData.artist || 'Artista';
+      const cachedYtMatch = t.ytMatch || lookupResolvedYtMatch(trackArtist, t.title) || null;
+      const trackYear = t.year || collectionData.year || '';
+      const trackGenre = t.genre || collectionData.genre || '';
+      // Even if cover URL is cached, allow background hydration if year or genre is still missing!
+      const needsMetaHydration = stillNeedsHydration || !trackYear || !trackGenre;
+
       return {
         id: t.id || `trk-${Date.now()}-${idx}`,
         spotifyTrackId: t.spotifyTrackId || '',
         trackNumber: t.trackNumber || idx + 1,
         title: t.title,
-        artist: t.artist || collectionData.artist || 'Artista',
+        artist: trackArtist,
         album: t.album || collectionData.title || '',
+        year: trackYear,
+        genre: trackGenre,
         durationMs: t.durationMs || 0,
         cover: initialCover,
-        needsCoverHydration: stillNeedsHydration,
+        needsCoverHydration: needsMetaHydration,
         selected: !noisy,
         noisyFlag: noisy,
-        ytMatch: t.ytMatch || null,
-        alternatives: t.alternatives || [],
-        matchStatus: t.ytMatch ? 'matched' : 'idle'
+        ytMatch: cachedYtMatch,
+        alternatives: t.alternatives?.length ? t.alternatives : cachedYtMatch?.alternatives || [],
+        matchStatus: cachedYtMatch ? 'matched' : 'idle'
       };
     });
 
@@ -467,6 +492,7 @@ export default function SearchBar() {
       title: collectionData.title || 'Selección Musical',
       artist: collectionData.artist || '',
       year: collectionData.year || '',
+      genre: collectionData.genre || '',
       cover: cachedMainCover || tracks[0]?.cover || '',
       sourceType: collectionData.sourceType || 'CD / Álbum',
       truncatedNote: collectionData.truncatedNote || '',
