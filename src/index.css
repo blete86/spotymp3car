@@ -1,0 +1,106 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme="obsidian"] {
+  --bg-primary: #090D16;
+  --bg-secondary: #0F1626;
+  --bg-card: rgba(17, 25, 42, 0.78);
+  --bg-elevated: #17223B;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --accent-primary: #00F59B;
+  --accent-secondary: #00D4FF;
+  --accent-tertiary: #7B2CBF;
+  --accent-on-primary: #06130E;
+  --border-color: rgba(0, 245, 155, 0.18);
+  --shadow-glow: 0 8px 32px -4px rgba(0, 245, 155, 0.12);
+}
+
+[data-theme="minimal"] {
+  --bg-primary: #0E1117;
+  --bg-secondary: #161B22;
+  --bg-card: #1A1D24;
+  --bg-elevated: #232832;
+  --text-primary: #E2E8F0;
+  --text-secondary: #8B949E;
+  --accent-primary: #E2E8F0;
+  --accent-secondary: #94A3B8;
+  --accent-tertiary: #38BDF8;
+  --accent-on-primary: #0E1117;
+  --border-color: rgba(255, 255, 255, 0.1);
+  --shadow-glow: 0 4px 20px rgba(0, 0, 0, 0.35);
+}
+
+[data-theme="daylight"] {
+  --bg-primary: #F7F5F0;
+  --bg-secondary: #EDEAE2;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F2EFE9;
+  --text-primary: #111111;
+  --text-secondary: #57534E;
+  --accent-primary: #FF6B35;
+  --accent-secondary: #111111;
+  --accent-tertiary: #EA580C;
+  --accent-on-primary: #FFFFFF;
+  --border-color: rgba(17, 17, 17, 0.12);
+  --shadow-glow: 0 6px 24px rgba(17, 17, 17, 0.06);
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  transition: background-color 0.25s ease, color 0.25s ease;
+  min-height: 100vh;
+}
+
+.theme-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-glow);
+  backdrop-filter: blur(14px);
+}
+
+.theme-surface {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.theme-elevated {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+}
+
+.theme-btn-primary {
+  background: var(--accent-primary);
+  color: var(--accent-on-primary);
+  font-weight: 600;
+  transition: all 0.18s ease;
+}
+
+.theme-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.theme-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.48);
+}

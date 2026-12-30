@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="sonarGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00F59B"/>
+      <stop offset="50%" stop-color="#00D4FF"/>
+      <stop offset="100%" stop-color="#7B2CBF"/>
+    </linearGradient>
+    <linearGradient id="sonarGrad2" x1="100%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#7B2CBF"/>
+      <stop offset="50%" stop-color="#00D4FF"/>
+      <stop offset="100%" stop-color="#00F59B"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="112" height="112" rx="26" fill="#090D16" stroke="url(#sonarGrad1)" stroke-width="2.5" stroke-opacity="0.45"/>
+  <path d="M 21 44 A 42 42 0 0 1 97 40" stroke="url(#sonarGrad1)" stroke-width="6" stroke-linecap="round"/>
+  <polygon points="101,46 89,42 98,32" fill="#00D4FF"/>
+  <path d="M 99 76 A 42 42 0 0 1 23 80" stroke="url(#sonarGrad2)" stroke-width="6" stroke-linecap="round"/>
+  <polygon points="19,74 31,78 22,88" fill="#00F59B"/>
+  <circle cx="60" cy="60" r="28" stroke="#00D4FF" stroke-opacity="0.55" stroke-width="2.2"/>
+  <circle cx="60" cy="60" r="21" stroke="#00F59B" stroke-opacity="0.5" stroke-width="2"/>
+  <circle cx="60" cy="60" r="14" stroke="#7B2CBF" stroke-opacity="0.8" stroke-width="2.2"/>
+  <circle cx="60" cy="60" r="7.5" fill="url(#sonarGrad1)"/>
+  <circle cx="60" cy="60" r="3" fill="#090D16"/>
+</svg>
