@@ -1,3 +1,4 @@
+import AppLogo from './AppLogo';
 import React from 'react';
 import {
   Disc3,
@@ -81,13 +82,13 @@ export default function Header({ activeTab, onNavigate }) {
           className="flex items-center gap-2.5 cursor-pointer shrink-0"
           onClick={() => onNavigate('workspace')}
         >
-          <img src="./logo-icon.svg" alt="SonarSync" className="w-9 h-9" />
+          <AppLogo className="w-9 h-9" />
           <div className="flex items-center gap-2">
             <span className={`font-extrabold tracking-tight ${isPoster ? 'text-2xl font-heading uppercase' : 'text-lg'}`}>
               Sonar<span style={{ color: 'var(--accent-primary)' }}>Sync</span>
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full theme-surface opacity-75">
-              v1.7
+              v1.8
             </span>
           </div>
         </div>

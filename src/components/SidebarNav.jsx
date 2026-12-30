@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import ThemeDropdown from './ThemeDropdown';
+import AppLogo from './AppLogo';
 
 export default function SidebarNav({ activeTab, onNavigate }) {
   const {
@@ -26,11 +27,14 @@ export default function SidebarNav({ activeTab, onNavigate }) {
     setActiveViewCrateId,
     myListsState,
     setActiveMyListId,
+    playerQueue,
+    playerIndex,
     history,
     lockApp
   } = useApp();
 
   const pendingHistory = history.filter((h) => h.status === 'pending').length;
+  const hasActivePlayer = playerIndex >= 0 && playerIndex < playerQueue.length;
 
   const navItems = [
     { id: 'workspace', label: 'Descubrir & CDs', Icon: Disc3, badge: 0 },
@@ -43,7 +47,9 @@ export default function SidebarNav({ activeTab, onNavigate }) {
 
   return (
     <aside
-      className="w-full lg:w-64 lg:h-[calc(100vh-4.75rem)] lg:sticky lg:top-0 shrink-0 flex flex-col justify-between p-4 border-b lg:border-b-0 lg:border-r z-30"
+      className={`w-full lg:w-64 ${
+        hasActivePlayer ? 'lg:h-[calc(100vh-5.4rem)]' : 'lg:h-screen'
+      } lg:sticky lg:top-0 shrink-0 flex flex-col justify-between p-4 border-b lg:border-b-0 lg:border-r z-30 transition-all`}
       style={{
         borderColor: 'var(--border-color)',
         backgroundColor: 'color-mix(in srgb, var(--bg-primary) 86%, transparent)',
@@ -58,12 +64,12 @@ export default function SidebarNav({ activeTab, onNavigate }) {
             className="flex items-center gap-2.5 cursor-pointer"
             onClick={() => onNavigate('workspace')}
           >
-            <img src="./logo-icon.svg" alt="SonarSync" className="w-9 h-9 shrink-0" />
+            <AppLogo className="w-9 h-9 shrink-0" />
             <div className="min-w-0">
               <span className="font-extrabold text-lg tracking-tight block leading-none">
-                Sonar<span style={{ color: 'var(--accent-primary)' }}>Sync</span>
+                Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
               </span>
-              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v1.7</span>
+              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v1.8</span>
             </div>
           </div>
 
@@ -91,7 +97,10 @@ export default function SidebarNav({ activeTab, onNavigate }) {
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon
+                    className="w-4 h-4 shrink-0"
+                    style={!active && (id === 'mylists' || id === 'crate') ? { color: 'var(--accent-primary)' } : undefined}
+                  />
                   <span className="truncate">{label}</span>
                 </div>
                 {badge > 0 && (
@@ -104,11 +113,15 @@ export default function SidebarNav({ activeTab, onNavigate }) {
           })}
         </nav>
 
-        {/* Quick Shortcuts: Mis Listas + Bandejas */}
-        <div className="hidden lg:block space-y-3 pt-1">
+        {/* Quick Shortcuts: Mis Listas + Bandejas JD with Theme Accent Pink/Gradient Typography! */}
+        <div className="hidden lg:block space-y-3.5 pt-1">
           <div>
-            <div className="px-2 text-[10px] font-mono uppercase tracking-widest opacity-50 mb-1">
-              Mis Listas ({myListsState.lists.length})
+            <div
+              className="px-2 text-[11px] font-mono font-extrabold uppercase tracking-wider mb-1 flex items-center gap-1.5"
+              style={{ color: 'var(--accent-primary)' }}
+            >
+              <ListMusic className="w-3.5 h-3.5" />
+              <span>Mis Listas ({myListsState.lists.length})</span>
             </div>
             <div className="space-y-0.5">
               {myListsState.lists.slice(0, 4).map((l) => (
@@ -118,13 +131,15 @@ export default function SidebarNav({ activeTab, onNavigate }) {
                     setActiveMyListId(l.id);
                     onNavigate('mylists');
                   }}
-                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs opacity-75 hover:opacity-100 hover:bg-white/5 transition text-left"
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs opacity-85 hover:opacity-100 hover:bg-white/5 transition text-left"
                 >
-                  <span className="truncate">
-                    {l.id === myListsState.defaultListId ? '♫ ' : '• '}
+                  <span className="truncate font-medium">
+                    <span style={{ color: 'var(--accent-primary)' }}>
+                      {l.id === myListsState.defaultListId ? '♫ ' : '• '}
+                    </span>
                     {l.name}
                   </span>
-                  <span className="text-[10px] font-mono opacity-55 shrink-0 ml-1">
+                  <span className="text-[10px] font-mono opacity-65 shrink-0 ml-1">
                     {l.tracks.length}
                   </span>
                 </button>
@@ -133,8 +148,12 @@ export default function SidebarNav({ activeTab, onNavigate }) {
           </div>
 
           <div>
-            <div className="px-2 text-[10px] font-mono uppercase tracking-widest opacity-50 mb-1">
-              Bandejas JD ({crateState.crates.length})
+            <div
+              className="px-2 text-[11px] font-mono font-extrabold uppercase tracking-wider mb-1 flex items-center gap-1.5"
+              style={{ color: 'var(--accent-primary)' }}
+            >
+              <PackageCheck className="w-3.5 h-3.5" />
+              <span>Bandejas JD ({crateState.crates.length})</span>
             </div>
             <div className="space-y-0.5">
               {crateState.crates.slice(0, 4).map((c) => {
@@ -146,13 +165,15 @@ export default function SidebarNav({ activeTab, onNavigate }) {
                       setActiveViewCrateId(c.id);
                       onNavigate('crate');
                     }}
-                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs opacity-75 hover:opacity-100 hover:bg-white/5 transition text-left"
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs opacity-85 hover:opacity-100 hover:bg-white/5 transition text-left"
                   >
-                    <span className="truncate">
-                      {c.id === crateState.defaultCrateId ? '★ ' : '• '}
+                    <span className="truncate font-medium">
+                      <span style={{ color: 'var(--accent-primary)' }}>
+                        {c.id === crateState.defaultCrateId ? '★ ' : '• '}
+                      </span>
                       {c.name}
                     </span>
-                    <span className="text-[10px] font-mono opacity-55 shrink-0 ml-1">{count}</span>
+                    <span className="text-[10px] font-mono opacity-65 shrink-0 ml-1">{count}</span>
                   </button>
                 );
               })}

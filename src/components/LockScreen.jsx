@@ -1,3 +1,4 @@
+import AppLogo from './AppLogo';
 import React, { useState } from 'react';
 import { Lock, Server, KeyRound, ArrowRight, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -29,7 +30,7 @@ export default function LockScreen() {
 
       <div className="theme-card w-full max-w-md rounded-3xl p-8 relative z-10">
         <div className="flex flex-col items-center text-center mb-7">
-          <img src="./logo-icon.svg" alt="SonarSync" className="w-20 h-20 mb-4 drop-shadow-lg" />
+          <AppLogo className="w-20 h-20 mb-4 drop-shadow-lg" />
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono mb-3 theme-elevated"
                style={{ color: 'var(--accent-primary)' }}>
             <ShieldCheck className="w-3.5 h-3.5" /> ACCESO PRIVADO PROTEGIDO

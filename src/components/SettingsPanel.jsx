@@ -10,16 +10,37 @@ import {
   RefreshCw,
   Cloud,
   Image as ImageIcon,
-  Check
+  Check,
+  Database,
+  ShieldCheck,
+  Download,
+  Upload,
+  Sparkles,
+  Droplets,
+  RotateCcw
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { WALLPAPERS } from '../utils/themes';
+import { WALLPAPERS, COLOR_PRESETS, getThemeMeta } from '../utils/themes';
 import ThemeDropdown from './ThemeDropdown';
+
+function formatBytesHuman(bytes) {
+  const b = Number(bytes) || 0;
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
 
 export default function SettingsPanel() {
   const {
+    theme,
     wallpaper,
     setWallpaper,
+    wallpaperDim,
+    setWallpaperDim,
+    themeColorsMap,
+    updateCurrentThemeColors,
+    resetCurrentThemeColors,
     config,
     setConfig,
     jdOnline,
@@ -29,6 +50,12 @@ export default function SettingsPanel() {
     estimatedDailyQuota,
     quotaStats,
     verifyUnlock,
+    storageInfo,
+    refreshStorageTelemetry,
+    enablePersistentStorage,
+    cleanTemporaryData,
+    exportFullBackupJson,
+    importFullBackupJson,
     askConfirm,
     showToast
   } = useApp();
@@ -36,6 +63,9 @@ export default function SettingsPanel() {
   const [newYtKey, setNewYtKey] = useState('');
   const [newPiped, setNewPiped] = useState('');
   const [workerInput, setWorkerInput] = useState(config.workerUrl);
+
+  const currentMeta = getThemeMeta(theme);
+  const activeColorCfg = themeColorsMap[theme] || { presetId: 'default', useGradient: false };
 
   const handleAddYtKey = () => {
     const k = newYtKey.trim();
@@ -70,22 +100,60 @@ export default function SettingsPanel() {
     showToast('Worker actualizado y claves sincronizadas', 'success');
   };
 
+  const handleImportFile = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        await importFullBackupJson(String(reader.result || ''));
+      } catch (err) {
+        showToast(`Error al importar JSON: ${err.message}`, 'error');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const storagePct =
+    storageInfo.quotaBytes > 0
+      ? Math.min(100, Math.max(0.5, (storageInfo.usageBytes / storageInfo.quotaBytes) * 100))
+      : 4;
+
   return (
     <div className="space-y-6 animate-reveal">
-      {/* FULL VISUAL GALLERY OF 10 SMOKY MUSICAL WALLPAPERS + DEFAULT */}
-      <section className="p-6 rounded-3xl theme-surface space-y-4">
+      {/* 1. 10 PHOTOREALISTIC WALLPAPERS + SMOKY VIGNETTE INTENSITY */}
+      <section className="p-6 rounded-3xl theme-surface space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-extrabold flex items-center gap-2">
               <ImageIcon className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-              <span>Fondos Atmosféricos de Estudio y Directo (10 Escenas + Predeterminado)</span>
+              <span>10 Fondos Fotográficos Realistas (Alta Definición + Velo Ahumado)</span>
             </h2>
             <p className="text-xs opacity-70 mt-0.5">
-              Elige cualquiera de los 10 fondos con desenfoque óptico y velo ahumado o deja el fondo predeterminado de cada tema.
+              Elige cualquiera de las 10 fotografías de estudio, directo, vinilo y cabinas DJ o deja el fondo predeterminado de cada tema.
             </p>
           </div>
           <ThemeDropdown />
         </div>
+
+        {wallpaper !== 'default' && (
+          <div className="flex flex-wrap items-center gap-4 p-3.5 rounded-2xl theme-elevated text-xs">
+            <span className="font-bold">Oscurecimiento / Velo ahumado sobre la foto:</span>
+            <input
+              type="range"
+              min={25}
+              max={88}
+              value={wallpaperDim}
+              onChange={(e) => setWallpaperDim(Number(e.target.value))}
+              className="sonar-range w-44 sm:w-64"
+              style={{
+                background: `linear-gradient(90deg, var(--accent-primary) ${wallpaperDim}%, rgba(148,163,184,0.25) ${wallpaperDim}%)`
+              }}
+            />
+            <span className="font-mono">{wallpaperDim}%</span>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
           {WALLPAPERS.map((w) => {
@@ -96,7 +164,7 @@ export default function SettingsPanel() {
                 type="button"
                 onClick={() => setWallpaper(w.id)}
                 className={`group relative rounded-2xl overflow-hidden text-left border transition-all ${
-                  active ? 'ring-2 scale-[1.02]' : 'opacity-80 hover:opacity-100'
+                  active ? 'ring-2 scale-[1.02]' : 'opacity-85 hover:opacity-100'
                 }`}
                 style={{
                   borderColor: active ? 'var(--accent-primary)' : 'var(--border-color)',
@@ -130,8 +198,226 @@ export default function SettingsPanel() {
         </div>
       </section>
 
+      {/* 2. CUSTOM COLOR & GRADIENT STUDIO FOR ACTIVE THEME */}
+      <section className="p-6 rounded-3xl theme-surface space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold flex items-center gap-2">
+              <Droplets className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
+              <span>Personalizador de Colores y Degradados — {currentMeta.name}</span>
+            </h2>
+            <p className="text-xs opacity-70 mt-0.5">
+              Personaliza el color sólido o degradado (ej. Rosa + Azul Cian) de este tema. El icono de la app se adapta automáticamente en vivo.
+            </p>
+          </div>
+
+          {activeColorCfg.presetId && activeColorCfg.presetId !== 'default' && (
+            <button
+              type="button"
+              onClick={resetCurrentThemeColors}
+              className="px-3.5 py-2 rounded-full text-xs font-bold theme-elevated flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Volver al color predeterminado
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+          {COLOR_PRESETS.map((p) => {
+            const active = (activeColorCfg.presetId || 'default') === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => updateCurrentThemeColors({ presetId: p.id })}
+                className={`flex items-center gap-2.5 p-2.5 rounded-2xl text-left transition border ${
+                  active ? 'theme-elevated ring-1' : 'hover:bg-white/5'
+                }`}
+                style={{
+                  borderColor: active ? 'var(--accent-primary)' : 'var(--border-color)',
+                  '--tw-ring-color': 'var(--accent-primary)'
+                }}
+              >
+                <span
+                  className="w-6 h-6 rounded-full shrink-0 border border-white/25 shadow"
+                  style={{ background: p.preview }}
+                />
+                <span className="text-xs font-bold truncate flex-1">{p.name}</span>
+                {active && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Custom Dual Picker */}
+        <div className="flex flex-wrap items-center gap-4 p-4 rounded-2xl theme-elevated text-xs">
+          <span className="font-bold">Crear mezcla propia:</span>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="color"
+              value={activeColorCfg.customPrimary || currentMeta.defaultPrimary || '#FF1E8A'}
+              onChange={(e) =>
+                updateCurrentThemeColors({
+                  presetId: 'custom',
+                  customPrimary: e.target.value,
+                  customSecondary:
+                    activeColorCfg.customSecondary || currentMeta.defaultSecondary || '#00E5FF'
+                })
+              }
+              className="w-8 h-8 rounded-lg cursor-pointer bg-transparent border-0"
+            />
+            <span>Color Principal</span>
+          </label>
+
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="color"
+              value={activeColorCfg.customSecondary || currentMeta.defaultSecondary || '#00E5FF'}
+              onChange={(e) =>
+                updateCurrentThemeColors({
+                  presetId: 'custom',
+                  customPrimary:
+                    activeColorCfg.customPrimary || currentMeta.defaultPrimary || '#FF1E8A',
+                  customSecondary: e.target.value,
+                  useGradient: true
+                })
+              }
+              className="w-8 h-8 rounded-lg cursor-pointer bg-transparent border-0"
+            />
+            <span>Color Secundario / Degradado</span>
+          </label>
+
+          <label className="flex items-center gap-2 cursor-pointer font-semibold">
+            <input
+              type="checkbox"
+              checked={Boolean(activeColorCfg.useGradient)}
+              onChange={(e) =>
+                updateCurrentThemeColors({
+                  presetId: 'custom',
+                  customPrimary:
+                    activeColorCfg.customPrimary || currentMeta.defaultPrimary || '#FF1E8A',
+                  customSecondary:
+                    activeColorCfg.customSecondary || currentMeta.defaultSecondary || '#00E5FF',
+                  useGradient: e.target.checked
+                })
+              }
+              className="w-4 h-4 accent-pink-500"
+            />
+            <span>Aplicar degradado entre ambos colores</span>
+          </label>
+        </div>
+      </section>
+
+      {/* 3. INDEXEDDB PERSISTENCE, SPACE METER, CLEANUP & JSON EXPORT/IMPORT */}
+      <section className="p-6 rounded-3xl theme-surface space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold flex items-center gap-2">
+              <Database className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
+              <span>Base de Datos Local IndexedDB, Espacio y Copia de Seguridad JSON</span>
+            </h2>
+            <p className="text-xs opacity-70 mt-0.5">
+              Tus listas, bandejas, historial y ajustes se replican automáticamente en IndexedDB (<code className="font-mono">SonarSyncDB</code>).
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {storageInfo.persisted ? (
+              <span className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4" /> IndexedDB Persistente Activo
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={enablePersistentStorage}
+                className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-md"
+              >
+                <ShieldCheck className="w-4 h-4" /> Hacer Persistente IndexedDB
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={refreshStorageTelemetry}
+              title="Actualizar lectura de espacio"
+              className="p-2 rounded-full theme-elevated"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Storage Usage Meter */}
+        <div className="p-4 rounded-2xl theme-elevated space-y-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold">
+              Espacio utilizado en navegador: {formatBytesHuman(storageInfo.usageBytes)}
+              {storageInfo.quotaBytes > 0
+                ? ` de ${formatBytesHuman(storageInfo.quotaBytes)} disponibles`
+                : ''}
+            </span>
+            <span className="font-mono opacity-75">
+              IndexedDB: {formatBytesHuman(storageInfo.idbBytes)} • LocalStorage:{' '}
+              {formatBytesHuman(storageInfo.localBytes)}
+            </span>
+          </div>
+
+          <div className="h-2.5 w-full rounded-full overflow-hidden theme-surface">
+            <div
+              className="h-full rounded-full accent-gradient-bg transition-all duration-300"
+              style={{
+                width: `${storagePct}%`,
+                backgroundColor: 'var(--accent-primary)'
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Cleanup & JSON Export / Import Buttons */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() =>
+              askConfirm({
+                title: 'Limpiar datos temporales innecesarios',
+                message:
+                  'Se eliminarán cachés antiguas del Service Worker, claves obsoletas y búsquedas sueltas del historial (tus Bandejas JD, Mis Listas y claves API se conservarán intactas). ¿Continuar?',
+                confirmLabel: 'Sí, optimizar espacio',
+                danger: false,
+                onConfirm: cleanTemporaryData
+              })
+            }
+            className="px-4 py-2.5 rounded-full text-xs font-bold theme-elevated hover:opacity-95 flex items-center gap-1.5"
+          >
+            <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+            <span>Limpiar archivos y cachés innecesarias</span>
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={exportFullBackupJson}
+              className="theme-btn-primary px-4 py-2.5 text-xs flex items-center gap-1.5 shadow-md"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Exportar Configuración (.JSON)</span>
+            </button>
+
+            <label className="px-4 py-2.5 rounded-full text-xs font-bold theme-elevated hover:opacity-95 flex items-center gap-1.5 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" style={{ color: 'var(--accent-secondary)' }} />
+              <span>Importar Configuración (.JSON)</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={handleImportFile}
+              />
+            </label>
+          </div>
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left: Behavior & JDownloader */}
+        {/* Left: Audio & JDownloader */}
         <div className="p-6 rounded-3xl theme-surface space-y-5">
           <h2 className="text-lg font-extrabold flex items-center gap-2">
             <Settings className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
@@ -204,7 +490,7 @@ export default function SettingsPanel() {
           </div>
         </div>
 
-        {/* Right: Unified Cloudflare + Local Web Multi-API Pool */}
+        {/* Right: Multi-API Pool */}
         <div className="p-6 rounded-3xl theme-surface space-y-5">
           <h2 className="text-lg font-extrabold flex items-center gap-2">
             <Key className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />

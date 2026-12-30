@@ -1,16 +1,28 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Palette, ChevronDown, Check, Sun, Moon, Image as ImageIcon } from 'lucide-react';
+import { Palette, ChevronDown, Check, Sun, Moon, Image as ImageIcon, Droplets, RotateCcw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { THEMES, WALLPAPERS, getThemeMeta, getWallpaperMeta } from '../utils/themes';
+import { THEMES, WALLPAPERS, COLOR_PRESETS, getThemeMeta, getWallpaperMeta } from '../utils/themes';
 
-export default function ThemeDropdown({ sidebarMode = false, compact = false }) {
-  const { theme, setTheme, mode, setMode, wallpaper, setWallpaper } = useApp();
+export default function ThemeDropdown({ sidebarMode = false }) {
+  const {
+    theme,
+    setTheme,
+    mode,
+    setMode,
+    wallpaper,
+    setWallpaper,
+    themeColorsMap,
+    updateCurrentThemeColors,
+    resetCurrentThemeColors
+  } = useApp();
+
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState('themes'); // 'themes' | 'wallpapers'
+  const [tab, setTab] = useState('themes'); // 'themes' | 'colors' | 'wallpapers'
   const ref = useRef(null);
 
   const current = getThemeMeta(theme);
   const currentWall = getWallpaperMeta(wallpaper);
+  const activeColorCfg = themeColorsMap[theme] || { presetId: 'default', useGradient: false };
 
   useEffect(() => {
     const onOutside = (e) => {
@@ -22,11 +34,9 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
 
   const groups = ['Nuevos Diseños Fluidos', 'Clásicos v1.3'];
 
-  // Smart positioning: in Sidebar (bottom-left), open UPWARDS (`bottom-full mb-2`) and LEFT-aligned (`left-0`)
-  // so it never overflows the left viewport edge or gets cut off at the bottom!
   const popoverPosition = sidebarMode
-    ? 'left-0 bottom-full mb-2 origin-bottom-left w-[248px]'
-    : 'right-0 top-full mt-2 origin-top-right w-72 sm:w-80';
+    ? 'left-0 bottom-full mb-2 origin-bottom-left w-[256px]'
+    : 'right-0 top-full mt-2 origin-top-right w-80';
 
   return (
     <div className={`flex items-center gap-1.5 ${sidebarMode ? 'w-full justify-between' : ''}`} ref={ref}>
@@ -37,12 +47,12 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
           className={`flex items-center justify-between gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold theme-surface hover:opacity-95 transition ${
             sidebarMode ? 'w-full' : ''
           }`}
-          title="Cambiar diseño visual y fondo atmosférico"
+          title="Cambiar tema, colores/degradados y fondo fotográfico"
         >
           <span className="flex items-center gap-1.5 min-w-0">
             <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: current.badge }}
+              className="w-2.5 h-2.5 rounded-full shrink-0 accent-gradient-bg"
+              style={{ backgroundColor: 'var(--accent-primary)' }}
             />
             {!sidebarMode && <Palette className="w-3.5 h-3.5 opacity-70 hidden sm:inline shrink-0" />}
             <span className="truncate">{current.name}</span>
@@ -56,8 +66,8 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
 
         {open && (
           <div className={`absolute rounded-2xl p-2.5 z-50 theme-dropdown animate-menu-origin ${popoverPosition}`}>
-            {/* Switch between Themes & 10 Wallpapers */}
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl theme-surface mb-2 text-[11px] font-bold">
+            {/* 3-Tab Switcher: Temas | Colores | Fondos */}
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl theme-surface mb-2 text-[10px] font-bold">
               <button
                 type="button"
                 onClick={() => setTab('themes')}
@@ -65,7 +75,16 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
                   tab === 'themes' ? 'theme-btn-primary' : 'opacity-70 hover:opacity-100'
                 }`}
               >
-                <Palette className="w-3 h-3" /> Temas (6)
+                <Palette className="w-3 h-3" /> Temas
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('colors')}
+                className={`py-1.5 rounded-lg flex items-center justify-center gap-1 transition ${
+                  tab === 'colors' ? 'theme-btn-primary' : 'opacity-70 hover:opacity-100'
+                }`}
+              >
+                <Droplets className="w-3 h-3" /> Colores
               </button>
               <button
                 type="button"
@@ -74,11 +93,12 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
                   tab === 'wallpapers' ? 'theme-btn-primary' : 'opacity-70 hover:opacity-100'
                 }`}
               >
-                <ImageIcon className="w-3 h-3" /> Fondos (10)
+                <ImageIcon className="w-3 h-3" /> Fondos
               </button>
             </div>
 
-            {tab === 'themes' ? (
+            {/* TAB 1: THEMES */}
+            {tab === 'themes' && (
               <div className="max-h-72 overflow-y-auto pr-0.5 space-y-1.5">
                 {groups.map((grp) => (
                   <div key={grp}>
@@ -93,7 +113,6 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
                           type="button"
                           onClick={() => {
                             setTheme(t.id);
-                            setOpen(false);
                           }}
                           className={`w-full flex items-start gap-2 px-2.5 py-2 rounded-xl text-left transition ${
                             active ? 'theme-elevated' : 'hover:bg-white/5'
@@ -120,10 +139,118 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
                   </div>
                 ))}
               </div>
-            ) : (
+            )}
+
+            {/* TAB 2: COLORS & GRADIENTS FOR ACTIVE THEME */}
+            {tab === 'colors' && (
+              <div className="max-h-72 overflow-y-auto pr-0.5 space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[10px] font-mono opacity-65">
+                    Paleta para: <strong>{current.name}</strong>
+                  </span>
+                  {activeColorCfg.presetId && activeColorCfg.presetId !== 'default' && (
+                    <button
+                      type="button"
+                      onClick={resetCurrentThemeColors}
+                      className="text-[10px] flex items-center gap-1 opacity-75 hover:opacity-100"
+                      style={{ color: 'var(--accent-primary)' }}
+                    >
+                      <RotateCcw className="w-3 h-3" /> Reset
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  {COLOR_PRESETS.map((p) => {
+                    const isSelected = (activeColorCfg.presetId || 'default') === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => updateCurrentThemeColors({ presetId: p.id })}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-left transition ${
+                          isSelected ? 'theme-elevated' : 'hover:bg-white/5'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-5 h-5 rounded-full shrink-0 border border-white/20 shadow"
+                            style={{ background: p.preview }}
+                          />
+                          <span className="text-[11px] font-semibold truncate">{p.name}</span>
+                        </div>
+                        {isSelected && (
+                          <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Custom Dual Color & Gradient Picker */}
+                <div className="p-2.5 rounded-xl theme-surface space-y-2 text-[11px]">
+                  <div className="font-bold opacity-80">Color / Degradado a medida</div>
+                  <div className="flex items-center gap-2">
+                    <label className="flex items-center gap-1.5 flex-1">
+                      <input
+                        type="color"
+                        value={activeColorCfg.customPrimary || current.defaultPrimary || '#FF1E8A'}
+                        onChange={(e) =>
+                          updateCurrentThemeColors({
+                            presetId: 'custom',
+                            customPrimary: e.target.value,
+                            customSecondary:
+                              activeColorCfg.customSecondary || current.defaultSecondary || '#00E5FF'
+                          })
+                        }
+                        className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
+                      />
+                      <span className="text-[10px] opacity-75">Color 1</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 flex-1">
+                      <input
+                        type="color"
+                        value={activeColorCfg.customSecondary || current.defaultSecondary || '#00E5FF'}
+                        onChange={(e) =>
+                          updateCurrentThemeColors({
+                            presetId: 'custom',
+                            customPrimary:
+                              activeColorCfg.customPrimary || current.defaultPrimary || '#FF1E8A',
+                            customSecondary: e.target.value,
+                            useGradient: true
+                          })
+                        }
+                        className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
+                      />
+                      <span className="text-[10px] opacity-75">Color 2</span>
+                    </label>
+                  </div>
+                  <label className="flex items-center gap-1.5 text-[10px] cursor-pointer opacity-85">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(activeColorCfg.useGradient)}
+                      onChange={(e) =>
+                        updateCurrentThemeColors({
+                          presetId: 'custom',
+                          customPrimary:
+                            activeColorCfg.customPrimary || current.defaultPrimary || '#FF1E8A',
+                          customSecondary:
+                            activeColorCfg.customSecondary || current.defaultSecondary || '#00E5FF',
+                          useGradient: e.target.checked
+                        })
+                      }
+                    />
+                    <span>Mezclar ambos en degradado</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: 10 PHOTOREALISTIC WALLPAPERS */}
+            {tab === 'wallpapers' && (
               <div className="max-h-72 overflow-y-auto pr-0.5 space-y-1">
-                <div className="px-2 py-0.5 text-[10px] font-mono opacity-60">
-                  Actual: {currentWall.name}
+                <div className="px-2 py-0.5 text-[10px] font-mono opacity-60 truncate">
+                  Activo: {currentWall.name}
                 </div>
                 {WALLPAPERS.map((w) => {
                   const active = w.id === wallpaper;
@@ -143,11 +270,11 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
                         <img
                           src={w.url}
                           alt={w.name}
-                          className="w-9 h-7 rounded-lg object-cover shrink-0 border border-white/10"
+                          className="w-11 h-7 rounded-lg object-cover shrink-0 border border-white/15"
                         />
                       ) : (
                         <div
-                          className="w-9 h-7 rounded-lg shrink-0 border border-white/10"
+                          className="w-11 h-7 rounded-lg shrink-0 border border-white/15"
                           style={{ background: w.previewColor }}
                         />
                       )}
@@ -167,7 +294,7 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
         )}
       </div>
 
-      {/* Contained Elastic Dark / Light Switch (Never overflows sidebar border!) */}
+      {/* Contained Elastic Dark / Light Switch */}
       <button
         type="button"
         onClick={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}
@@ -176,7 +303,7 @@ export default function ThemeDropdown({ sidebarMode = false, compact = false }) 
       >
         <div
           key={mode}
-          className={`w-6 h-6 rounded-full flex items-center justify-center shadow-md animate-elastic transition-transform duration-300 ${
+          className={`w-6 h-6 rounded-full flex items-center justify-center shadow-md animate-elastic transition-transform duration-300 accent-gradient-bg ${
             mode === 'light' ? 'translate-x-5' : 'translate-x-0'
           }`}
           style={{

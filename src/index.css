@@ -357,7 +357,7 @@ h1, h2, h3, .font-heading {
 }
 
 .theme-btn-primary {
-  background: var(--accent-primary);
+  background: var(--accent-gradient, var(--accent-primary));
   color: var(--accent-on-primary);
   border-radius: var(--btn-radius);
   font-weight: 700;
@@ -377,6 +377,17 @@ h1, h2, h3, .font-heading {
 .theme-btn-primary:disabled {
   opacity: 0.42;
   cursor: not-allowed;
+}
+
+.accent-gradient-text {
+  background: var(--accent-gradient, var(--accent-primary));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.accent-gradient-bg {
+  background: var(--accent-gradient, var(--accent-primary));
 }
 
 /* ==========================================================================
@@ -468,20 +479,19 @@ h1, h2, h3, .font-heading {
 }
 
 
-/* Custom Wallpaper Override & Smoky Glass Readability Layer */
+
+
+/* Dedicated Fixed Photorealistic Wallpaper Layer (Works reliably across ALL 6 themes & GitHub Pages subpaths!) */
 body.has-custom-wallpaper {
-  background-image: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--bg-primary) 58%, transparent) 0%,
-      color-mix(in srgb, var(--bg-primary) 76%, transparent) 100%
-    ),
-    var(--custom-wallpaper) !important;
-  background-size: cover !important;
-  background-position: center center !important;
-  background-attachment: fixed !important;
+  background-image: none !important;
 }
 
-/* Instant Accent Focus Border (Fixes white flash before pink on Melodies search input) */
+body.has-custom-wallpaper .theme-card {
+  background: color-mix(in srgb, var(--bg-primary) 72%, transparent);
+  backdrop-filter: blur(16px);
+}
+
+/* Instant Accent Focus Border (Zero white flash on focus) */
 .sonar-search-input {
   border: 1.5px solid var(--border-color);
   outline: none !important;
@@ -492,4 +502,36 @@ body.has-custom-wallpaper {
 .sonar-search-input:focus {
   border-color: var(--accent-primary) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 24%, transparent) !important;
+}
+
+/* Smooth Playback Progress Range Slider */
+.sonar-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+}
+.sonar-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--accent-primary);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: transform 0.15s ease;
+}
+.sonar-range::-webkit-slider-thumb:hover {
+  transform: scale(1.25);
+}
+.sonar-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--accent-primary);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }

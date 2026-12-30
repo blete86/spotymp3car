@@ -1,6 +1,18 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { checkJDownloaderLocal } from '../utils/jdownloader';
-import { LEGACY_REMOVED_THEMES, getThemeMeta, getWallpaperMeta } from '../utils/themes';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { checkJDownloaderLocal, triggerDownload } from '../utils/jdownloader';
+import {
+  LEGACY_REMOVED_THEMES,
+  COLOR_PRESETS,
+  getThemeMeta
+} from '../utils/themes';
+import {
+  idbSet,
+  idbGet,
+  checkPersistenceStatus,
+  requestPersistentStorage,
+  estimateStorageUsage,
+  cleanUnnecessaryStorage
+} from '../utils/idbStorage';
 
 const AppContext = createContext(null);
 
@@ -13,6 +25,8 @@ const STORAGE_KEYS = {
   THEME: 'sonarsync_theme_v3',
   MODE: 'sonarsync_mode_v3',
   WALLPAPER: 'sonarsync_wallpaper_v1',
+  WALLPAPER_OPACITY: 'sonarsync_wallpaper_dim_v1',
+  THEME_COLORS: 'sonarsync_theme_colors_v1',
   QUOTA: 'sonarsync_quota_v3'
 };
 
@@ -40,7 +54,45 @@ export function isNoisyBonusTrack(title = '') {
   return pattern.test(title);
 }
 
+/**
+ * Updates browser <link rel="icon"> dynamically with the active theme's primary & secondary colors
+ */
+function updateDynamicFavicon(primaryHex, secondaryHex, bgHex) {
+  try {
+    const p = primaryHex || '#FF1E8A';
+    const s = secondaryHex || '#00E5FF';
+    const b = bgHex || '#090D16';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+      <defs>
+        <linearGradient id="fg1" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="${p}"/>
+          <stop offset="100%" stop-color="${s}"/>
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="112" height="112" rx="26" fill="${b}" stroke="url(#fg1)" stroke-width="4"/>
+      <path d="M 21 44 A 42 42 0 0 1 97 40" stroke="url(#fg1)" stroke-width="7" stroke-linecap="round"/>
+      <polygon points="101,46 89,42 98,32" fill="${s}"/>
+      <path d="M 99 76 A 42 42 0 0 1 23 80" stroke="url(#fg1)" stroke-width="7" stroke-linecap="round"/>
+      <polygon points="19,74 31,78 22,88" fill="${p}"/>
+      <circle cx="60" cy="60" r="24" stroke="${s}" stroke-opacity="0.7" stroke-width="3"/>
+      <circle cx="60" cy="60" r="14" stroke="${p}" stroke-opacity="0.85" stroke-width="3"/>
+      <circle cx="60" cy="60" r="7.5" fill="url(#fg1)"/>
+    </svg>`;
+    const encoded = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    let link = document.querySelector("link[rel*='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.type = 'image/svg+xml';
+    link.href = encoded;
+  } catch {}
+}
+
 export function AppProvider({ children }) {
+  const [activeTab, setActiveTab] = useState('workspace');
+
   const [theme, setThemeState] = useState(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.THEME) || localStorage.getItem('sonarsync_theme_v2');
     if (!saved || LEGACY_REMOVED_THEMES.includes(saved)) return 'melodies';
@@ -49,6 +101,19 @@ export function AppProvider({ children }) {
 
   const [mode, setMode] = useState(() => localStorage.getItem(STORAGE_KEYS.MODE) || 'dark');
   const [wallpaper, setWallpaper] = useState(() => localStorage.getItem(STORAGE_KEYS.WALLPAPER) || 'default');
+  const [wallpaperDim, setWallpaperDim] = useState(() => {
+    const v = Number(localStorage.getItem(STORAGE_KEYS.WALLPAPER_OPACITY));
+    return !isNaN(v) && v >= 20 && v <= 90 ? v : 62;
+  });
+
+  // Per-theme custom color / gradient map: { [themeId]: { presetId, customPrimary, customSecondary, useGradient } }
+  const [themeColorsMap, setThemeColorsMap] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEYS.THEME_COLORS)) || {};
+    } catch {
+      return {};
+    }
+  });
 
   const setTheme = useCallback((nextTheme) => {
     setThemeState(nextTheme);
@@ -56,6 +121,27 @@ export function AppProvider({ children }) {
       setMode('light');
     }
   }, []);
+
+  const updateCurrentThemeColors = useCallback(
+    (patch) => {
+      setThemeColorsMap((prev) => ({
+        ...prev,
+        [theme]: {
+          ...(prev[theme] || { presetId: 'default', useGradient: false }),
+          ...patch
+        }
+      }));
+    },
+    [theme]
+  );
+
+  const resetCurrentThemeColors = useCallback(() => {
+    setThemeColorsMap((prev) => {
+      const next = { ...prev };
+      delete next[theme];
+      return next;
+    });
+  }, [theme]);
 
   const [config, setConfig] = useState(() => {
     try {
@@ -99,26 +185,124 @@ export function AppProvider({ children }) {
     };
   });
 
-  // Search / Workspace states (cleared automatically when switching sections!)
+  // Workspace states + discFilter lifted so Browser Back/Forward restores exact sub-view!
   const [currentCollection, setCurrentCollection] = useState(null);
   const [artistView, setArtistView] = useState(null);
+  const [discFilter, setDiscFilter] = useState('playlist');
   const [loadingCollection, setLoadingCollection] = useState(false);
   const [workspaceResetTick, setWorkspaceResetTick] = useState(0);
+
+  // Browser History Stack Synchronization (Mouse Back/Forward & Mobile Swipe Back!)
+  const isPoppingHistoryRef = useRef(false);
+  const navSnapshotRef = useRef(null);
+
+  useEffect(() => {
+    navSnapshotRef.current = {
+      activeTab,
+      currentCollection,
+      artistView,
+      discFilter
+    };
+  }, [activeTab, currentCollection, artistView, discFilter]);
+
+  const pushNavCheckpoint = useCallback((nextSnapshot) => {
+    if (isPoppingHistoryRef.current) return;
+    try {
+      const snap = {
+        sonarCheckpoint: true,
+        activeTab: nextSnapshot.activeTab ?? navSnapshotRef.current?.activeTab ?? 'workspace',
+        currentCollection:
+          nextSnapshot.currentCollection !== undefined
+            ? nextSnapshot.currentCollection
+            : navSnapshotRef.current?.currentCollection ?? null,
+        artistView:
+          nextSnapshot.artistView !== undefined
+            ? nextSnapshot.artistView
+            : navSnapshotRef.current?.artistView ?? null,
+        discFilter:
+          nextSnapshot.discFilter ?? navSnapshotRef.current?.discFilter ?? 'playlist'
+      };
+      window.history.pushState(snap, '');
+    } catch {}
+  }, []);
+
+  // Initialize base history entry and listen to popstate (Mouse Back / Mobile Back)
+  useEffect(() => {
+    try {
+      if (!window.history.state?.sonarCheckpoint) {
+        window.history.replaceState(
+          {
+            sonarCheckpoint: true,
+            activeTab: 'workspace',
+            currentCollection: null,
+            artistView: null,
+            discFilter: 'playlist'
+          },
+          ''
+        );
+      }
+    } catch {}
+
+    const onPopState = (e) => {
+      const st = e.state;
+      if (!st || !st.sonarCheckpoint) return;
+      isPoppingHistoryRef.current = true;
+      setActiveTab(st.activeTab || 'workspace');
+      setArtistView(st.artistView || null);
+      setDiscFilter(st.discFilter || 'playlist');
+      setCurrentCollection(st.currentCollection || null);
+      if (!st.currentCollection && !st.artistView) {
+        setWorkspaceResetTick((t) => t + 1);
+      }
+      setTimeout(() => {
+        isPoppingHistoryRef.current = false;
+      }, 60);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const resetWorkspace = useCallback(() => {
     setCurrentCollection(null);
     setArtistView(null);
+    setDiscFilter('playlist');
     setWorkspaceResetTick((t) => t + 1);
   }, []);
 
-  // Global Confirmation Dialog State (Mandatory for every delete/empty action)
+  const navigateSection = useCallback(
+    (nextTab, preserveWorkspace = false) => {
+      const nextCol = preserveWorkspace ? navSnapshotRef.current?.currentCollection : null;
+      const nextArt = preserveWorkspace ? navSnapshotRef.current?.artistView : null;
+      const nextFilter = preserveWorkspace ? navSnapshotRef.current?.discFilter : 'playlist';
+
+      pushNavCheckpoint({
+        activeTab: nextTab,
+        currentCollection: nextCol,
+        artistView: nextArt,
+        discFilter: nextFilter
+      });
+
+      if (!preserveWorkspace) {
+        resetWorkspace();
+      }
+      setActiveTab(nextTab);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [pushNavCheckpoint, resetWorkspace]
+  );
+
+  // Global Confirmation Dialog
   const [confirmState, setConfirmState] = useState(null);
-  const askConfirm = useCallback(({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm }) => {
-    setConfirmState({ title, message, confirmLabel, danger, onConfirm });
-  }, []);
+  const askConfirm = useCallback(
+    ({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm }) => {
+      setConfirmState({ title, message, confirmLabel, danger, onConfirm });
+    },
+    []
+  );
   const closeConfirm = useCallback(() => setConfirmState(null), []);
 
-  // Multi-Crate State (Bandejas JD)
+  // Multi-Crate State
   const [crateState, setCrateState] = useState(() => {
     try {
       const v2 = JSON.parse(localStorage.getItem(STORAGE_KEYS.CRATE));
@@ -127,14 +311,6 @@ export function AppProvider({ children }) {
           crates: v2.crates,
           defaultCrateId: v2.defaultCrateId || v2.crates[0].id,
           activeViewCrateId: v2.activeViewCrateId || v2.defaultCrateId || v2.crates[0].id
-        };
-      }
-      const v1 = JSON.parse(localStorage.getItem(STORAGE_KEYS.LEGACY_CRATE));
-      if (Array.isArray(v1) && v1.length > 0) {
-        return {
-          crates: [{ id: 'default', name: 'Bandeja Principal', packages: v1 }],
-          defaultCrateId: 'default',
-          activeViewCrateId: 'default'
         };
       }
     } catch {}
@@ -147,7 +323,7 @@ export function AppProvider({ children }) {
 
   const [pendingCratePackage, setPendingCratePackage] = useState(null);
 
-  // "Mis Listas" State (Personal Playlists with persistent YouTube URLs & Playback)
+  // Mis Listas State
   const [myListsState, setMyListsState] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.PLAYLISTS));
@@ -168,11 +344,11 @@ export function AppProvider({ children }) {
 
   const [pendingListPayload, setPendingListPayload] = useState(null);
 
-  // Global Always-Visible Playback Deck Queue
-  const [playerQueue, setPlayerQueue] = useState([]); // Array of { id, title, artist, cover, videoId, url, durationMs }
+  // Playback Control Deck (ONLY VISIBLE WHEN PLAYBACK IS IN COURSE, WITH STOP BUTTON!)
+  const [playerQueue, setPlayerQueue] = useState([]);
   const [playerIndex, setPlayerIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [autoAdvance, setAutoAdvance] = useState(true); // Continuous multi-track playback vs single song
+  const [autoAdvance, setAutoAdvance] = useState(true);
   const [loopQueue, setLoopQueue] = useState(false);
 
   const [history, setHistory] = useState(() => {
@@ -181,6 +357,15 @@ export function AppProvider({ children }) {
     } catch {
       return [];
     }
+  });
+
+  // IndexedDB Persistence Telemetry
+  const [storageInfo, setStorageInfo] = useState({
+    persisted: false,
+    usageBytes: 0,
+    quotaBytes: 0,
+    localBytes: 0,
+    idbBytes: 0
   });
 
   const [toast, setToast] = useState(null);
@@ -192,47 +377,140 @@ export function AppProvider({ children }) {
     }, 3500);
   }, []);
 
+  const refreshStorageTelemetry = useCallback(async () => {
+    const [persisted, est] = await Promise.all([
+      checkPersistenceStatus(),
+      estimateStorageUsage()
+    ]);
+    setStorageInfo({
+      persisted,
+      ...est
+    });
+  }, []);
+
+  // Hydrate from IndexedDB if localStorage was wiped by browser
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
+    (async () => {
+      try {
+        if (!localStorage.getItem(STORAGE_KEYS.CONFIG)) {
+          const idbCfg = await idbGet(STORAGE_KEYS.CONFIG);
+          if (idbCfg) setConfig((prev) => ({ ...prev, ...idbCfg }));
+        }
+        if (!localStorage.getItem(STORAGE_KEYS.CRATE)) {
+          const idbCr = await idbGet(STORAGE_KEYS.CRATE);
+          if (idbCr?.crates?.length) setCrateState(idbCr);
+        }
+        if (!localStorage.getItem(STORAGE_KEYS.PLAYLISTS)) {
+          const idbPl = await idbGet(STORAGE_KEYS.PLAYLISTS);
+          if (idbPl?.lists?.length) setMyListsState(idbPl);
+        }
+        if (!localStorage.getItem(STORAGE_KEYS.HISTORY)) {
+          const idbHi = await idbGet(STORAGE_KEYS.HISTORY);
+          if (Array.isArray(idbHi) && idbHi.length) setHistory(idbHi);
+        }
+      } catch {}
+      refreshStorageTelemetry();
+    })();
+  }, [refreshStorageTelemetry]);
+
+  // Apply Theme, Mode, Dynamic Colors/Gradients & Live Brand Icon / Favicon!
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', theme);
+    root.setAttribute('data-mode', mode);
     localStorage.setItem(STORAGE_KEYS.THEME, theme);
-  }, [theme]);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-mode', mode);
     localStorage.setItem(STORAGE_KEYS.MODE, mode);
-  }, [mode]);
+    localStorage.setItem(STORAGE_KEYS.THEME_COLORS, JSON.stringify(themeColorsMap));
+    idbSet(STORAGE_KEYS.THEME, theme);
+    idbSet(STORAGE_KEYS.MODE, mode);
+    idbSet(STORAGE_KEYS.THEME_COLORS, themeColorsMap);
 
-  // Apply custom smoky wallpaper or theme default
+    const meta = getThemeMeta(theme);
+    const customEntry = themeColorsMap[theme];
+
+    // Clear previous inline overrides first so theme defaults compute cleanly
+    root.style.removeProperty('--accent-primary');
+    root.style.removeProperty('--accent-secondary');
+    root.style.removeProperty('--accent-on-primary');
+    root.style.removeProperty('--accent-gradient');
+
+    let finalPrimary = meta.defaultPrimary || '#FF1E8A';
+    let finalSecondary = meta.defaultSecondary || '#00E5FF';
+
+    if (customEntry) {
+      if (customEntry.presetId && customEntry.presetId !== 'default' && customEntry.presetId !== 'custom') {
+        const preset = COLOR_PRESETS.find((p) => p.id === customEntry.presetId);
+        if (preset && preset.primary) {
+          finalPrimary = preset.primary;
+          finalSecondary = preset.secondary || preset.primary;
+          root.style.setProperty('--accent-primary', finalPrimary);
+          root.style.setProperty('--accent-secondary', finalSecondary);
+          if (preset.onPrimary) root.style.setProperty('--accent-on-primary', preset.onPrimary);
+          if (preset.isGradient) {
+            root.style.setProperty(
+              '--accent-gradient',
+              `linear-gradient(135deg, ${finalPrimary} 0%, ${finalSecondary} 100%)`
+            );
+          }
+        }
+      } else if (customEntry.presetId === 'custom' && customEntry.customPrimary) {
+        finalPrimary = customEntry.customPrimary;
+        finalSecondary = customEntry.customSecondary || customEntry.customPrimary;
+        root.style.setProperty('--accent-primary', finalPrimary);
+        root.style.setProperty('--accent-secondary', finalSecondary);
+        root.style.setProperty('--accent-on-primary', '#FFFFFF');
+        if (customEntry.useGradient) {
+          root.style.setProperty(
+            '--accent-gradient',
+            `linear-gradient(135deg, ${finalPrimary} 0%, ${finalSecondary} 100%)`
+          );
+        }
+      }
+    }
+
+    const computedStyle = getComputedStyle(root);
+    const bgHex = computedStyle.getPropertyValue('--bg-primary').trim() || '#090D16';
+    const resolvedP = computedStyle.getPropertyValue('--accent-primary').trim() || finalPrimary;
+    const resolvedS = computedStyle.getPropertyValue('--accent-secondary').trim() || finalSecondary;
+    updateDynamicFavicon(resolvedP, resolvedS, bgHex);
+  }, [theme, mode, themeColorsMap]);
+
+  // Apply Dedicated Wallpaper state
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.WALLPAPER, wallpaper);
-    const meta = getWallpaperMeta(wallpaper);
-    if (meta && meta.url) {
-      document.documentElement.style.setProperty('--custom-wallpaper', `url('${meta.url}')`);
+    localStorage.setItem(STORAGE_KEYS.WALLPAPER_OPACITY, String(wallpaperDim));
+    idbSet(STORAGE_KEYS.WALLPAPER, wallpaper);
+    if (wallpaper && wallpaper !== 'default') {
       document.body.classList.add('has-custom-wallpaper');
     } else {
-      document.documentElement.style.removeProperty('--custom-wallpaper');
       document.body.classList.remove('has-custom-wallpaper');
     }
-  }, [wallpaper]);
+  }, [wallpaper, wallpaperDim]);
 
+  // Sync states to both localStorage and IndexedDB
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(config));
+    idbSet(STORAGE_KEYS.CONFIG, config);
   }, [config]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.CRATE, JSON.stringify(crateState));
+    idbSet(STORAGE_KEYS.CRATE, crateState);
   }, [crateState]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.PLAYLISTS, JSON.stringify(myListsState));
+    idbSet(STORAGE_KEYS.PLAYLISTS, myListsState);
   }, [myListsState]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history));
+    idbSet(STORAGE_KEYS.HISTORY, history);
   }, [history]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.QUOTA, JSON.stringify(quotaStats));
+    idbSet(STORAGE_KEYS.QUOTA, quotaStats);
   }, [quotaStats]);
 
   // Scroll velocity tilt
@@ -355,7 +633,6 @@ export function AppProvider({ children }) {
     [config]
   );
 
-  // Sync newly resolved YouTube URLs automatically into "Mis Listas" & "History" so saved tracks always keep their URL!
   const propagateResolvedUrl = useCallback((artist, title, ytMatch) => {
     if (!ytMatch?.url || !title) return;
     const normA = (artist || '').trim().toLowerCase();
@@ -388,7 +665,6 @@ export function AppProvider({ children }) {
     });
   }, []);
 
-  // History management
   const recordHistory = useCallback((entry) => {
     setHistory((prev) => {
       const existingIdx = prev.findIndex((h) => h.id === entry.id);
@@ -413,9 +689,7 @@ export function AppProvider({ children }) {
     );
   }, []);
 
-  // =========================================================================
-  // MULTI-CRATE (BANDEJAS JDOWNLOADER) + INLINE RENAME OF CRATES, PACKAGES & TRACKS
-  // =========================================================================
+  // Multi-Crate CRUD
   const createCrate = useCallback((name, makeDefault = false) => {
     const cleanName = (name || '').trim() || `Bandeja ${Date.now().toString().slice(-3)}`;
     const id = `crate-${Date.now()}`;
@@ -452,7 +726,7 @@ export function AppProvider({ children }) {
           : c
       )
     }));
-    showToast('Nombre del álbum/playlist actualizado en la bandeja', 'success');
+    showToast('Nombre del álbum/playlist actualizado', 'success');
   }, [showToast]);
 
   const renameTrackInCrate = useCallback((crateId, pkgId, trackIdx, newArtist, newTitle) => {
@@ -581,9 +855,7 @@ export function AppProvider({ children }) {
     });
   }, []);
 
-  // =========================================================================
-  // "MIS LISTAS" (PERSONAL PLAYLISTS WITH PERSISTENT YOUTUBE URLS)
-  // =========================================================================
+  // Mis Listas CRUD
   const createMyList = useCallback((name, makeDefault = false) => {
     const clean = (name || '').trim() || `Mi Lista ${Date.now().toString().slice(-3)}`;
     const id = `mylist-${Date.now()}`;
@@ -678,7 +950,6 @@ export function AppProvider({ children }) {
             const incomingYtTitle = raw.ytTitle || raw.ytMatch?.title || '';
 
             if (existingMap.has(key)) {
-              // If already in list without URL and incoming has URL, upgrade it so URL is preserved!
               const prevTrk = existingMap.get(key);
               if (!prevTrk.url && incomingUrl) {
                 const idx = merged.findIndex((m) => m.id === prevTrk.id);
@@ -739,9 +1010,7 @@ export function AppProvider({ children }) {
     }));
   }, []);
 
-  // =========================================================================
-  // GLOBAL ALWAYS-VISIBLE PLAYER DECK (AUTO-RESOLVES URL IF MISSING!)
-  // =========================================================================
+  // Playback Controls (including complete STOP that closes the control deck!)
   const ensureTrackPlayable = useCallback(
     async (track) => {
       if (track.videoId) return track;
@@ -751,7 +1020,6 @@ export function AppProvider({ children }) {
           if (vid) return { ...track, videoId: vid };
         } catch {}
       }
-      // On-demand Smart Match so user can listen immediately from Mis Listas / Historial!
       const res = await workerFetch('/api/youtube/match', {
         method: 'POST',
         body: JSON.stringify({
@@ -818,6 +1086,93 @@ export function AppProvider({ children }) {
     await playQueueAt(playerQueue, prevIdx);
   }, [playerQueue, playerIndex, playQueueAt]);
 
+  const stopPlayback = useCallback(() => {
+    setIsPlaying(false);
+    setPlayerIndex(-1);
+    setPlayerQueue([]);
+  }, []);
+
+  // Persistent Storage & Backup JSON Export/Import Actions
+  const enablePersistentStorage = useCallback(async () => {
+    const res = await requestPersistentStorage();
+    await refreshStorageTelemetry();
+    if (res.granted) {
+      showToast('Almacenamiento persistente IndexedDB activado en el navegador', 'success');
+    } else {
+      showToast(
+        'El navegador gestiona la persistencia automáticamente (instala la PWA para blindaje permanente).',
+        'info'
+      );
+    }
+    return res.granted;
+  }, [refreshStorageTelemetry, showToast]);
+
+  const cleanTemporaryData = useCallback(async () => {
+    await cleanUnnecessaryStorage();
+    // Remove old 'searched'-only entries while keeping 'pending' & 'sent'
+    setHistory((prev) => prev.filter((h) => h.status !== 'searched'));
+    await refreshStorageTelemetry();
+    showToast('Cachés temporales y búsquedas sueltas innecesarias limpiadas', 'success');
+  }, [refreshStorageTelemetry, showToast]);
+
+  const exportFullBackupJson = useCallback(() => {
+    const payload = {
+      app: 'SonarSync',
+      version: '1.8',
+      exportedAt: new Date().toISOString(),
+      theme,
+      mode,
+      wallpaper,
+      wallpaperDim,
+      themeColorsMap,
+      config,
+      crateState,
+      myListsState,
+      history,
+      quotaStats
+    };
+    const dateTag = new Date().toISOString().slice(0, 10);
+    triggerDownload(
+      JSON.stringify(payload, null, 2),
+      `SonarSync_Backup_${dateTag}.json`,
+      'application/json;charset=utf-8'
+    );
+    showToast('Copia completa exportada en JSON', 'success');
+  }, [
+    theme,
+    mode,
+    wallpaper,
+    wallpaperDim,
+    themeColorsMap,
+    config,
+    crateState,
+    myListsState,
+    history,
+    quotaStats,
+    showToast
+  ]);
+
+  const importFullBackupJson = useCallback(
+    async (jsonText) => {
+      const parsed = JSON.parse(jsonText);
+      if (!parsed || (parsed.app !== 'SonarSync' && !parsed.config && !parsed.crateState)) {
+        throw new Error('El archivo JSON no parece una copia válida de SonarSync.');
+      }
+      if (parsed.theme) setThemeState(parsed.theme);
+      if (parsed.mode) setMode(parsed.mode);
+      if (parsed.wallpaper) setWallpaper(parsed.wallpaper);
+      if (parsed.wallpaperDim) setWallpaperDim(Number(parsed.wallpaperDim) || 62);
+      if (parsed.themeColorsMap) setThemeColorsMap(parsed.themeColorsMap);
+      if (parsed.config) setConfig((prev) => ({ ...prev, ...parsed.config }));
+      if (parsed.crateState?.crates?.length) setCrateState(parsed.crateState);
+      if (parsed.myListsState?.lists?.length) setMyListsState(parsed.myListsState);
+      if (Array.isArray(parsed.history)) setHistory(parsed.history);
+      await refreshStorageTelemetry();
+      showToast('Configuración, listas y bandejas importadas correctamente', 'success');
+    },
+    [refreshStorageTelemetry, showToast]
+  );
+
   const lockApp = useCallback(() => setIsUnlocked(false), []);
 
   const activeCrateObj =
@@ -847,12 +1202,21 @@ export function AppProvider({ children }) {
   return (
     <AppContext.Provider
       value={{
+        activeTab,
+        setActiveTab,
+        navigateSection,
+        pushNavCheckpoint,
         theme,
         setTheme,
         mode,
         setMode,
         wallpaper,
         setWallpaper,
+        wallpaperDim,
+        setWallpaperDim,
+        themeColorsMap,
+        updateCurrentThemeColors,
+        resetCurrentThemeColors,
         config,
         setConfig,
         isUnlocked,
@@ -871,6 +1235,8 @@ export function AppProvider({ children }) {
         setCurrentCollection,
         artistView,
         setArtistView,
+        discFilter,
+        setDiscFilter,
         loadingCollection,
         setLoadingCollection,
         workspaceResetTick,
@@ -912,7 +1278,7 @@ export function AppProvider({ children }) {
         requestAddToMyList,
         removeTrackFromMyList,
         clearMyList,
-        // Global Player Deck
+        // Global Player Deck (Hidden when idle!)
         playerQueue,
         setPlayerQueue,
         playerIndex,
@@ -926,6 +1292,14 @@ export function AppProvider({ children }) {
         playQueueAt,
         playNext,
         playPrev,
+        stopPlayback,
+        // Storage & Backup JSON
+        storageInfo,
+        refreshStorageTelemetry,
+        enablePersistentStorage,
+        cleanTemporaryData,
+        exportFullBackupJson,
+        importFullBackupJson,
         // History & Toast
         history,
         setHistory,

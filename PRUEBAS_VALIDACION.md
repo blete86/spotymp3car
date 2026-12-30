@@ -1,6 +1,6 @@
 # Plan de Pruebas de Validación Autoincremental (`TEST_PLAN`) — SonarSync + CarAudio Fixer
 
-> **Regla de mantenimiento:** Este plan de pruebas es estrictamente acumulativo. Conserva la regresión completa desde `v1.0` hasta `v1.7` junto con la batería oficial de pruebas de `CarAudio Fixer` integrado.
+> **Regla de mantenimiento:** Este plan de pruebas es estrictamente acumulativo. Conserva la regresión completa desde `v1.0` hasta `v1.8` junto con la batería oficial de pruebas de `CarAudio Fixer` integrado.
 
 ---
 
@@ -15,7 +15,7 @@
 - [ ] **P6 (Contenedores JD sin tipo "Otros"):** `.crawljob` en `folderwatch` y `.rsdf` en *Cargar contenedor* detectan los flujos reales `.mp4`/`.m4a` en JDownloader 2.
 - [ ] **P7 (Pool Multi-API Cloudflare + Web):** En *Ajustes* se listan las claves `CF#1..N`, se suman sin duplicar las `WEB#1..N` y el contador diario persiste al recargar.
 
-## Bloque III — Nuevas Pruebas de Interfaz, Playlists +100, Artistas y Fondos (v1.7)
+## Bloque III — Nuevas Pruebas de Interfaz, Playlists +100, Artistas y Fondos (v1.8)
 - [ ] **P8 (Corrección de Solapamientos y Sidebar Siempre Visible en `Melodies Stream`):**
   - Verificar que el interruptor Sol/Luna queda perfectamente alineado dentro del ancho de la barra lateral sin pisar la línea divisoria vertical (tanto en modo oscuro como claro).
   - Abrir el desplegable de temas desde abajo a la izquierda en *Melodies*: debe desplegarse **hacia arriba y alineado a la izquierda**, sin cortarse jamás fuera de la pantalla.
@@ -32,7 +32,7 @@
 - [ ] **P13 (10 Fondos Atmosféricos "Efecto Turbio" + Predeterminado):**
   - Desde el desplegable de temas (pestaña *Fondos (10)*) o desde *Ajustes*, alternar entre los 10 fondos musicales (*Consola Analógica*, *Escenario & Directo*, *Estudio Mastering DAW*, *Cabina DJ Jogwheel*, etc.) y el *Fondo predeterminado del tema*, comprobando contraste y legibilidad.
 
-## Bloque IV — Edición en Bandejas, Confirmaciones, `Mis Listas` y Cuadro de Mandos (v1.7)
+## Bloque IV — Edición en Bandejas, Confirmaciones, `Mis Listas` y Cuadro de Mandos (v1.8)
 - [ ] **P14 (Edición Completa de Nombres en Bandejas):** En *Bandejas JD*, pulsar el icono del lápiz para editar el nombre de la **bandeja**, el nombre de un **álbum/playlist** y el **artista/título de una canción individual**, verificando que los cambios se guardan inmediatamente.
 - [ ] **P15 (Confirmación Obligatoria al Borrar o Vaciar):** Intentar vaciar una bandeja, quitar un álbum, borrar una lista de *Mis Listas*, vaciar el *Historial* o limpiar la cola de *CarAudio USB*: en **todos** los casos debe abrirse primero el diálogo modal de confirmación con opción de *Cancelar*.
 - [ ] **P16 (Sección `Mis Listas`, Historial Claro y Conservación Permanente de URLs):**
@@ -48,3 +48,26 @@
 - [ ] **P19 / TP-CAR-02 (Detección de Falsos MP3, VBR, 48 kHz e ID3v2.4):** Verificar que la pista de prueba detecta `WAV / RIFF`, `48000 Hz` y símbolos/emojis en el nombre, proponiendo `Cancion Exito 1 Falso MP3 48kHz.mp3`.
 - [ ] **P20 / TP-CAR-03 (Recodificación Web Worker a MP3 CBR 44.1 kHz + ID3v2.3):** Pulsar **Reparar pista** (192 kbps CBR), escucharla en el reproductor integrado, descargar el `.mp3` y volver a arrastrarlo a la zona de carga: debe marcar **`Estándar compatible`** (`MP3 MPEG-1 Layer III`, `44100 Hz`, `CBR ~192 kbps`, `ID3v2.3.0`) con 0 incompatibilidades.
 - [ ] **P21 / TP-CAR-04 (Seleccionar Carpeta USB y Empaquetado ZIP Nativo):** Probar *Seleccionar carpeta USB* y *Descargar ZIP para USB*, comprobando que `USB_Auto_MP3_Reparados.zip` descomprime sin errores de CRC32 y adapta su estética a los 6 temas de SonarSync.
+
+
+## Bloque VI — Nuevas Validaciones v1.8 (Fotografías HD, Barra de Avance/Stop, Degradados, Portadas por Canción, IndexedDB y Botón Atrás)
+- [ ] **P22 (10 Fondos Fotográficos Realistas Visibles en Todos los Temas):**
+  - Abrir el desplegable superior/lateral → pestaña **Fondos** (o ir a *Ajustes*) y seleccionar cualquiera de las 10 fotografías realistas (*01 Consola de Grabación*, *04 Cabina DJ & Pads RGB*, *10 Amplificador de Válvulas*, etc.).
+  - Comprobar que la fotografía se ve nítida en segundo plano en cualquiera de los 6 temas y ajustar el control deslizante de *Velo ahumado* en *Ajustes*.
+- [ ] **P23 (Colores/Degradados por Tema, Icono Dinámico y Títulos Rosas en `Melodies`):**
+  - Verificar que al cambiar de tema el logotipo de **SonarSync** (y el favicon de la pestaña del navegador) cambia automáticamente sus colores al acento del tema, y que en *Melodies Stream* los encabezados laterales **`Mis Listas`** y **`Bandejas JD`** lucen en rosa/acento.
+  - Abrir el desplegable → pestaña **Colores** y activar **`Degradado Rosa + Azul Cian`** (o crear un degradado personalizado): verificar que botones, indicadores y logotipo aplican el degradado y que el botón *Reset / Volver al predeterminado* restaura el color original.
+- [ ] **P24 (Cuadro de Mandos Oculto en Reposo + Barra de Avance Interactiva + Botón `Stop`):**
+  - Al entrar en la app sin reproducir nada, comprobar que **no** aparece ningún cuadro de reproducción ocupando espacio abajo.
+  - Reproducir cualquier canción: verificar que emerge el cuadro de mandos con la **barra de avance en tiempo real** (`mm:ss`), arrastrar la barra para adelantar/retroceder la canción, y pulsar el botón rojo **`Stop` (`■`)** comprobando que el audio se detiene y el cuadro desaparece por completo.
+- [ ] **P25 (Carátulas Individuales en Alta Calidad en Artistas y Playlists):**
+  - Pegar `https://open.spotify.com/intl-es/artist/66ihevNkSYNzRAl44dx6jJ` o una playlist pública de Spotify: comprobar que cada canción de la lista muestra su **propia carátula original en alta calidad** (y no la misma foto repetida o borrosa).
+- [ ] **P26 (Clic en Álbumes, EPs y Selección Múltiple de Singles en Discografías):**
+  - Dentro de un artista de Spotify, entrar en **Álbumes** o **EPs** y pinchar sobre cualquiera de ellos: debe abrirse inmediatamente su listado de canciones.
+  - Entrar en **Singles**: comprobar que pinchar en un single abre esa canción directamente, y que marcar las casillas de 3 o 4 singles habilita el botón **`Cargar Singles marcados (N)`** para buscar sus URLs de YouTube juntos.
+- [ ] **P27 (Botón Atrás del Ratón y Gesto Atrás del Móvil):**
+  - Buscar un artista → ir a *Singles* → entrar en un single → cambiar a *Mis Listas*. Pulsar **Atrás** en el ratón o en el móvil repetidamente y verificar que retrocede paso a paso: `Mis Listas` → `Single abierto` → `Rejilla de Singles` → `PlayList del artista` → `Inicio limpio`.
+- [ ] **P28 (Playlists de +100 Canciones):**
+  - Probar una URL de playlist de +100 canciones (el Worker intenta primero extraer el token de sesión anónima del reproductor web para paginar más allá de 100) y, si Spotify limita la red sin sesión a 100 temas, usar el enlace directo a *Exportify.net* en `+100 CSV / Varias URLs` comprobando que carga las +100/+500 pistas con sus carátulas individuales HD.
+- [ ] **P29 (IndexedDB Persistente, Espacio Usado, Limpieza y Exportar/Importar `.JSON`):**
+  - En *Ajustes → Base de Datos Local IndexedDB*, revisar la barra de espacio usado (`IndexedDB` + `LocalStorage`), pulsar **Hacer Persistente IndexedDB**, probar **Limpiar archivos y cachés innecesarias**, pulsar **Exportar Configuración (.JSON)** y volver a cargarla con **Importar Configuración (.JSON)** verificando que restaura temas, colores, listas, bandejas e historial.

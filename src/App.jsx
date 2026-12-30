@@ -1,6 +1,6 @@
-import React, { useState, useCallback } from 'react';
+import React from 'react';
 import { AppProvider, useApp } from './context/AppContext';
-import { getThemeMeta } from './utils/themes';
+import { getThemeMeta, getWallpaperMeta } from './utils/themes';
 import LockScreen from './components/LockScreen';
 import Header from './components/Header';
 import SidebarNav from './components/SidebarNav';
@@ -18,21 +18,46 @@ import ConfirmModal from './components/ConfirmModal';
 import ThemeDropdown from './components/ThemeDropdown';
 import { Loader2, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
-function MainShell() {
-  const { theme, isUnlocked, authChecking, resetWorkspace, toast } = useApp();
-  const [activeTab, setActiveTab] = useState('workspace');
+function WallpaperBackdrop() {
+  const { wallpaper, wallpaperDim, mode } = useApp();
+  const wallMeta = getWallpaperMeta(wallpaper);
+  if (!wallMeta || !wallMeta.url) return null;
 
-  // Navigating via menu or logo resets any open album/artist in Search so returning to Inicio is always clean!
-  const handleNavigate = useCallback(
-    (nextTab, preserveWorkspace = false) => {
-      if (!preserveWorkspace) {
-        resetWorkspace();
-      }
-      setActiveTab(nextTab);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    },
-    [resetWorkspace]
+  const alpha = Math.min(0.92, Math.max(0.2, wallpaperDim / 100));
+  const overlayBg =
+    mode === 'light'
+      ? `rgba(248, 246, 253, ${Math.max(0.55, alpha)})`
+      : `rgba(8, 9, 15, ${alpha})`;
+
+  return (
+    <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+      <img
+        src={wallMeta.url}
+        alt=""
+        className="w-full h-full object-cover scale-[1.02] transition-opacity duration-500"
+      />
+      <div
+        className="absolute inset-0 transition-colors duration-300"
+        style={{
+          background: overlayBg,
+          backdropFilter: 'blur(2.5px)'
+        }}
+      />
+    </div>
   );
+}
+
+function MainShell() {
+  const {
+    activeTab,
+    navigateSection,
+    theme,
+    isUnlocked,
+    authChecking,
+    playerQueue,
+    playerIndex,
+    toast
+  } = useApp();
 
   if (authChecking) {
     return (
@@ -43,11 +68,19 @@ function MainShell() {
   }
 
   if (!isUnlocked) {
-    return <LockScreen />;
+    return (
+      <>
+        <WallpaperBackdrop />
+        <div className="relative z-10">
+          <LockScreen />
+        </div>
+      </>
+    );
   }
 
   const meta = getThemeMeta(theme);
   const isSidebarLayout = meta.layout === 'sidebar';
+  const hasActivePlayer = playerIndex >= 0 && playerIndex < playerQueue.length;
 
   const renderContent = () => (
     <>
@@ -58,65 +91,77 @@ function MainShell() {
         </>
       )}
       {activeTab === 'mylists' && (
-        <MyListsPanel onBackToSearch={() => handleNavigate('workspace')} />
+        <MyListsPanel onBackToSearch={() => navigateSection('workspace')} />
       )}
       {activeTab === 'crate' && (
-        <CrateTray onBackToSearch={() => handleNavigate('workspace')} />
+        <CrateTray onBackToSearch={() => navigateSection('workspace')} />
       )}
       {activeTab === 'caraudio' && <CarAudioFixerPanel />}
       {activeTab === 'history' && (
-        <HistoryPanel onLoadIntoWorkspace={() => handleNavigate('workspace', true)} />
+        <HistoryPanel onLoadIntoWorkspace={() => navigateSection('workspace', true)} />
       )}
       {activeTab === 'settings' && <SettingsPanel />}
     </>
   );
 
   return (
-    <div className={`min-h-screen ${isSidebarLayout ? 'flex flex-col lg:flex-row pb-20' : 'flex flex-col pb-24'}`}>
-      {isSidebarLayout ? (
-        <>
-          <SidebarNav activeTab={activeTab} onNavigate={handleNavigate} />
-          <div className="flex-1 min-w-0 pb-12">
-            <div className="lg:hidden flex justify-end px-4 pt-3">
-              <ThemeDropdown compact />
+    <>
+      <WallpaperBackdrop />
+
+      <div
+        className={`relative z-10 min-h-screen ${
+          isSidebarLayout
+            ? `flex flex-col lg:flex-row ${hasActivePlayer ? 'pb-24' : 'pb-8'}`
+            : `flex flex-col ${hasActivePlayer ? 'pb-28' : 'pb-12'}`
+        }`}
+      >
+        {isSidebarLayout ? (
+          <>
+            <SidebarNav activeTab={activeTab} onNavigate={navigateSection} />
+            <div className="flex-1 min-w-0 pb-10">
+              <div className="lg:hidden flex justify-end px-4 pt-3">
+                <ThemeDropdown />
+              </div>
+              <main className="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-6 space-y-8">
+                {renderContent()}
+              </main>
             </div>
-            <main className="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-6 space-y-8">
+          </>
+        ) : (
+          <>
+            <Header activeTab={activeTab} onNavigate={navigateSection} />
+            <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 space-y-8 flex-1">
               {renderContent()}
             </main>
+          </>
+        )}
+
+        {/* Playback Control Deck (Visible ONLY when playback is active!) */}
+        <MiniPlayer />
+
+        {/* Modals */}
+        <CrateChoiceModal />
+        <MyListChoiceModal />
+        <ConfirmModal />
+
+        {toast && (
+          <div
+            className={`fixed ${
+              hasActivePlayer ? 'bottom-24' : 'bottom-6'
+            } left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full shadow-2xl flex items-center gap-2.5 text-xs font-bold border backdrop-blur-xl animate-elastic`}
+            style={{
+              backgroundColor: 'var(--bg-dropdown)',
+              borderColor: 'var(--accent-primary)'
+            }}
+          >
+            {toast.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
+            {toast.type === 'error' && <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />}
+            {toast.type === 'info' && <Info className="w-4 h-4 text-sky-400 shrink-0" />}
+            <span>{toast.message}</span>
           </div>
-        </>
-      ) : (
-        <>
-          <Header activeTab={activeTab} onNavigate={handleNavigate} />
-          <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 space-y-8 flex-1">
-            {renderContent()}
-          </main>
-        </>
-      )}
-
-      {/* Always-Visible Global Playback Control Deck */}
-      <MiniPlayer />
-
-      {/* Modals */}
-      <CrateChoiceModal />
-      <MyListChoiceModal />
-      <ConfirmModal />
-
-      {toast && (
-        <div
-          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-full shadow-2xl flex items-center gap-2.5 text-xs font-bold border backdrop-blur-xl animate-elastic"
-          style={{
-            backgroundColor: 'var(--bg-dropdown)',
-            borderColor: 'var(--accent-primary)'
-          }}
-        >
-          {toast.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
-          {toast.type === 'error' && <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />}
-          {toast.type === 'info' && <Info className="w-4 h-4 text-sky-400 shrink-0" />}
-          <span>{toast.message}</span>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </>
   );
 }
 
