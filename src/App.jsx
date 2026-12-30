@@ -8,6 +8,7 @@ import CrateTray from './components/CrateTray';
 import HistoryPanel from './components/HistoryPanel';
 import SettingsPanel from './components/SettingsPanel';
 import MiniPlayer from './components/MiniPlayer';
+import CrateChoiceModal from './components/CrateChoiceModal';
 import { Loader2, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 function MainShell() {
@@ -50,6 +51,7 @@ function MainShell() {
       </main>
 
       <MiniPlayer />
+      <CrateChoiceModal />
 
       {/* Toast Notification */}
       {toast && (

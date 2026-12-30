@@ -1,13 +1,10 @@
 # Plan de Pruebas Autoincremental — SonarSync
 
-## Pruebas base (v1.0 – v1.3)
-- [ ] **P1:** GitHub Actions en verde y cerradura `SECRET_ACCESS_KEY` rechaza `401` con clave inválida.
-- [ ] **P2:** Autocompletado en vivo y extracción de URLs de Spotify (`/intl-es/album/...` incluida).
-- [ ] **P3:** Smart Match YouTube, Mini-Player, Bandeja Multi-CD e Historial.
+## Pruebas base (v1.0 – v1.4)
+- [ ] **P1–P8:** Build verde, cerradura 401, Spotify `/intl-es/album/`, limpieza al borrar, discografía paginada, cuotas persistentes y `folderwatch`.
 
-## Pruebas de regresión y nuevas funciones (v1.4)
-- [ ] **P4 (Limpieza al borrar):** Borra todo el texto del buscador (o pulsa `X`): debe desaparecer el álbum, artista y discografía abiertos.
-- [ ] **P5 (Discografía completa):** Selecciona un artista con amplia discografía y verifica paginación más allá de 35 lanzamientos.
-- [ ] **P6 (Cuota y clave activa):** Realiza un match con varias claves (en Cloudflare o Ajustes), recarga (`F5`) y verifica que `API X/~quota` mantiene el día y muestra `CF_KEY#` o `EXTRA#`.
-- [ ] **P7 (Temas y modo):** Alterna entre *Broadcast*, *Rail* y *Stage* en modo *Oscuro* y *Claro* verificando transiciones sin recuadros uniformes.
-- [ ] **P8 (JDownloader FolderWatch y filtros):** Copia el `.crawljob` a la carpeta `folderwatch` de JDownloader 2 (no `Archivo → Importar`) y valida reglas de `Linkgrabber Filter` para omitir imágenes o forzar audio.
+## Pruebas de regresión y nuevas funciones (v1.5)
+- [ ] **P9 (6 temas + fondos):** Verifica que aparecen los 3 temas de v1.3 (*Obsidian*, *Minimal*, *Daylight*) y los 3 nuevos (*Broadcast*, *Rail*, *Stage*) con fondos visuales distintos y modo Oscuro/Claro.
+- [ ] **P10 (URL de artista Spotify):** Pega `https://open.spotify.com/intl-es/artist/66ihevNkSYNzRAl44dx6jJ?si=ci3aeh3HQXaSDpFstg70YQ` y verifica que abre su discografía.
+- [ ] **P11 (Múltiples bandejas):** Crea una segunda bandeja, marca una como predeterminada y al pulsar *Añadir a Bandeja Multi-CD* verifica que pregunta en cuál meter el disco.
+- [ ] **P12 (Tipos de archivo en JD):** Comprueba que al enviar por CNL2 o `folderwatch` JDownloader reconoce los formatos de vídeo/audio sin marcarlos como *Otros*.

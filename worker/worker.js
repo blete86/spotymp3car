@@ -421,9 +421,9 @@ async function handleArtistDiscography(id, name = '') {
  * 2. SPOTIFY PUBLIC URL RESOLVER (SUPPORTS /intl-es/, /embed/, spotify:URI)
  * ==========================================================================*/
 async function resolveSpotifyPublicUrl(rawUrl) {
-  const uriMatch = rawUrl.match(/spotify:(track|album|playlist):([a-zA-Z0-9]+)/i);
+  const uriMatch = rawUrl.match(/spotify:(track|album|playlist|artist):([a-zA-Z0-9]+)/i);
   const urlMatch = rawUrl.match(
-    /open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist)\/([a-zA-Z0-9]+)/i
+    /open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist|artist)\/([a-zA-Z0-9]+)/i
   );
 
   const match = uriMatch || urlMatch;
@@ -522,6 +522,25 @@ async function resolveSpotifyPublicUrl(rawUrl) {
     `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/${entityType}/${entityId}`)}`
   );
   const cleanTitle = oe.title || 'Spotify Audio';
+
+  if (entityType === 'artist') {
+    const dzArt = await safeFetchJson(
+      `https://api.deezer.com/search/artist?q=${encodeURIComponent(cleanTitle)}&limit=1`
+    );
+    const artObj = dzArt.data?.[0];
+    if (artObj) {
+      const disc = await handleArtistDiscography(String(artObj.id), cleanTitle);
+      return {
+        id: `sp-art-${entityId}`,
+        title: artObj.name || cleanTitle,
+        artist: artObj.name || cleanTitle,
+        cover: oe.thumbnail_url || artObj.picture_big || '',
+        sourceType: 'Spotify Artista (Discografía)',
+        artistAlbums: disc.albums || [],
+        tracks: []
+      };
+    }
+  }
 
   if (entityType === 'album') {
     try {

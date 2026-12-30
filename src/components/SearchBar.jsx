@@ -37,14 +37,14 @@ export default function SearchBar() {
   const abortRef = useRef(null);
   const containerRef = useRef(null);
 
-  const isSpotifyUrl = (text) => /(?:open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist)\/[a-zA-Z0-9]+|spotify:(track|album|playlist):[a-zA-Z0-9]+)/i.test(text);
+  const isSpotifyUrl = (text) => /(?:open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist|artist)\/[a-zA-Z0-9]+|spotify:(track|album|playlist|artist):[a-zA-Z0-9]+)/i.test(text);
 
   // Check URL params on mount for PWA Web Share Target (shared from Spotify mobile app!)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const sharedUrl = params.get('url') || params.get('text') || params.get('title');
     if (sharedUrl) {
-      const match = sharedUrl.match(/https?:\/\/open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist)\/[a-zA-Z0-9]+/i);
+      const match = sharedUrl.match(/https?:\/\/open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist|artist)\/[a-zA-Z0-9]+/i);
       const cleanVal = match ? match[0] : sharedUrl;
       setQuery(cleanVal);
       // Clean URL bar without reloading
@@ -205,8 +205,7 @@ export default function SearchBar() {
           method: 'POST',
           body: JSON.stringify({ url: raw })
         });
-        loadIntoWorkspace(data);
-        showToast(`Cargadas ${data.tracks?.length || 0} pistas de Spotify`, 'success');
+        if (data.artistAlbums) { setArtistAlbums({ artist: { name: data.artist, picture: data.cover }, albums: data.artistAlbums }); setShowDropdown(true); showToast(`Discografía de ${data.artist} cargada`, 'success'); } else { loadIntoWorkspace(data); showToast(`Cargadas ${data.tracks?.length || 0} pistas de Spotify`, 'success'); }
       } catch (err) {
         showToast(`Error leyendo URL de Spotify: ${err.message}`, 'error');
       } finally {

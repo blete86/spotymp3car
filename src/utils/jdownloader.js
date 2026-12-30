@@ -82,7 +82,7 @@ export function buildCrawljobContent(packages, options = {}) {
         ? `${formatTrackNumber(track.trackNumber || idx + 1)} - `
         : '';
       const cleanName = sanitizeFilename(`${numPrefix}${track.artist} - ${track.title}`);
-      const extHint = jdMediaMode === 'audio' ? '.m4a' : '';
+      const extHint = '';
       const lines = [
         `text=${track.url}`,
         `packageName=${pkgName}`,

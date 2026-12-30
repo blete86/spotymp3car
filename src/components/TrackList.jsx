@@ -33,7 +33,7 @@ export default function TrackList({ onGoToCrate }) {
     workerFetch,
     currentCollection,
     setCurrentCollection,
-    addPackageToCrate,
+    setPendingCratePackage,
     updateHistoryStatus,
     recordHistory,
     setPreviewTrack,
@@ -213,7 +213,7 @@ export default function TrackList({ onGoToCrate }) {
       showToast('Primero pulsa "Buscar Enlaces YouTube" para las pistas seleccionadas.', 'error');
       return;
     }
-    addPackageToCrate(buildCurrentPackage());
+    setPendingCratePackage(buildCurrentPackage());
   };
 
   // Action 1: Direct Click'n'Load 2
