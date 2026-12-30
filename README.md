@@ -9,18 +9,24 @@ Aplicación web progresiva (**PWA**) 100 % alojada en **GitHub Pages**, respalda
 ### A. Publicar o actualizar Frontend en GitHub Pages
 1. En tu repositorio de GitHub verifica en **Settings → Pages → Source** que esté seleccionado **GitHub Actions**.
 2. Abre **github.dev** pulsando `.` en tu repositorio.
-3. Descomprime `sonarsync_project_v1.9.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
+3. Descomprime `sonarsync_project_v2.0.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
 4. Haz **Commit & Push**. En ~45 segundos GitHub Actions publicará la nueva versión.
 
 ### B. Actualizar Backend en Cloudflare Worker
 1. Entra en `dash.cloudflare.com` → **Workers & Pages** → tu Worker → **Edit code**.
-2. Reemplaza el código completo por el contenido de `worker/worker.js` (v1.9) y pulsa **Deploy**.
+2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.0) y pulsa **Deploy**.
 
 ---
 
 ## Historial Autoincremental de Revisiones (Changelog Acumulativo)
 
-* **v1.9 (Actual) — Fondos Independientes por Tema + Subida Drag & Drop, Sidebar Translúcida Editable, Cabecera de Artista Estilo Spotify sin Duplicados, Carátulas Reales Multi-Motor y Auto-Sync:**
+* **v2.0 (Actual) — Carga Instantánea + Portadas en 2º Plano con Caché Ligera de URLs, Oscurecimiento/Modo Independiente por Tema, Portadas HD de Playlists y Sync Minimalista cada 10 Min:**
+  - **Oscurecimiento y Modo Oscuro/Claro Independientes por Tema (Fix `Daylight`):** Cada uno de los 6 temas recuerda de forma individual tanto su porcentaje de oscurecimiento (`themeDimsMap`) como su modo `Oscuro/Claro` (`themeModesMap`). Pasar por *Daylight Hi-Fi* (claro por defecto) ya no deja en modo claro al resto de temas.
+  - **Restaurada Cabecera Circular Limpia de Artista (Sin Duplicados):** Recuperado el diseño de perfil de artista con retrato circular limpio que había antes del banner panorámico, manteniendo eliminada cualquier duplicidad de foto/título en la lista *Populares* inferior.
+  - **Resolución Instantánea de URLs + Hidratación de Portadas en 2º Plano (0 Saturación en IndexedDB):** `/api/spotify/resolve` devuelve todas las pistas al instante mostrando inicialmente la portada principal y va cambiando las miniportadas individuales en segundo plano (`/api/covers/hydrate`). En el navegador solo se cachean las **direcciones URL de texto** (~75 bytes cada una, tope de 800 entradas ~60 KB) y **nunca** archivos binarios de imagen en IndexedDB.
+  - **Portadas de Playlist Nítidas en Alta Definición (`640x640`):** Corregida en `worker/worker.js` la selección de resolución `maxWidth`/`width`, extracción de `og:image` HD de la página pública de la playlist y actualización de hashes CDN de Spotify (`ab67706c0000da84` / `mosaic.scdn.co/640/`) para evitar portadas de playlist turbias o pixeladas.
+  - **Botón `Sync` Minimalista (Nube con Punto de Estado) y Auto-Sync cada 10 Minutos:** Sustituido el botón con texto por un icono limpio de nube con punto luminoso (verde = sincronizado, ámbar = cambios guardados en local pendientes del ciclo de 10 min, azul animado = sincronizando, rojo = error remoto), sincronizando con el Worker/KV únicamente una vez cada **10 minutos** si ha habido cambios.
+* **v1.9 — Fondos Independientes por Tema + Subida Drag & Drop, Sidebar Translúcida Editable, Cabecera de Artista Estilo Spotify sin Duplicados, Carátulas Reales Multi-Motor y Auto-Sync:**
   - **Fondo Independiente por Tema + Subida de Imágenes Arrastrando:** Cada uno de los 6 temas guarda ahora su propio fondo de pantalla de manera independiente (`themeWallpapersMap`). Añadida zona *Drag & Drop* (tanto en el desplegable rápido como en *Ajustes*) para arrastrar y subir imágenes propias que se optimizan a WebP Full-HD y se persisten en IndexedDB.
   - **Menú Lateral de `Melodies Stream` con Fondo Ultra-Difuminado Editable e Iconos Coloreados:** La columna izquierda deja ver el fondo aplicado con desenfoque cristalino intenso (`blur(38px)`), incluye control deslizante para editar su opacidad (`15%–96%`) o conmutador para dejarlo sólido sin fondo, y colorea con el acento del tema todos los iconos de navegación (*Descubrir, Mis Listas, Bandejas JD, CarAudio USB, Historial y Ajustes*).
   - **Cabecera Panorámica de Artista Estilo Spotify (Cero Información Duplicada):** Al explorar una URL de artista de Spotify se muestra un único banner panorámico con insignia *Verificado/a por Spotify*, nombre gigante y oyentes mensuales sobre la imagen del artista, seguido directamente de las pestañas y el encabezado limpio *Populares* sin repetir foto ni título debajo.

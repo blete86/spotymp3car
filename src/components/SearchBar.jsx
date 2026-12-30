@@ -114,6 +114,8 @@ export default function SearchBar() {
     config,
     setConfig,
     workerFetch,
+    coverUrlCache,
+    rememberCoverUrls,
     currentCollection,
     setCurrentCollection,
     artistView,
@@ -157,7 +159,7 @@ export default function SearchBar() {
     }
   }, [workspaceResetTick]);
 
-  // Progressive Background Cover Hydration for Playlists >25 songs & CSV imports so EVERY song gets its real HD cover!
+  // Instant render with shared cover first, then progressive background cover hydration + lightweight URL-string cache!
   useEffect(() => {
     if (!currentCollection?.tracks?.length) return;
     const pendingTracks = currentCollection.tracks.filter((t) => t.needsCoverHydration);
@@ -166,11 +168,46 @@ export default function SearchBar() {
     let cancelled = false;
     const colId = currentCollection.id;
 
+    const makeCacheKey = (t) =>
+      t.spotifyTrackId
+        ? `sp:${t.spotifyTrackId}`
+        : `q:${(t.artist || '').toLowerCase().trim()}::${(t.title || '').toLowerCase().trim()}`;
+
+    // 1. Apply any already-known cover URLs from lightweight local URL dictionary in 0ms!
+    const instantHits = {};
+    const networkNeeded = [];
+    for (const t of pendingTracks) {
+      const ck = makeCacheKey(t);
+      if (coverUrlCache[ck]) {
+        instantHits[t.id] = coverUrlCache[ck];
+      } else {
+        networkNeeded.push(t);
+      }
+    }
+
+    if (Object.keys(instantHits).length > 0) {
+      setCurrentCollection((prev) => {
+        if (!prev || prev.id !== colId) return prev;
+        return {
+          ...prev,
+          tracks: prev.tracks.map((trk) =>
+            instantHits[trk.id]
+              ? { ...trk, cover: instantHits[trk.id], needsCoverHydration: false }
+              : trk
+          )
+        };
+      });
+    }
+
+    if (!networkNeeded.length) return;
+
+    // 2. Fetch remaining song covers smoothly in background batches without blocking initial load!
     (async () => {
-      const BATCH = 25;
-      for (let i = 0; i < pendingTracks.length; i += BATCH) {
+      const BATCH = 20;
+      for (let i = 0; i < networkNeeded.length; i += BATCH) {
         if (cancelled) break;
-        const slice = pendingTracks.slice(i, i + BATCH).map((t) => ({
+        const slice = networkNeeded.slice(i, i + BATCH);
+        const payloadSlice = slice.map((t) => ({
           id: t.id,
           spotifyTrackId: t.spotifyTrackId || '',
           title: t.title,
@@ -179,10 +216,20 @@ export default function SearchBar() {
         try {
           const res = await workerFetch('/api/covers/hydrate', {
             method: 'POST',
-            body: JSON.stringify({ tracks: slice })
+            body: JSON.stringify({ tracks: payloadSlice })
           });
           if (cancelled) break;
           const map = res.covers || {};
+
+          // Save only tiny text URL strings (~75 bytes each) in local cache — zero image blobs in IndexedDB!
+          const toCache = {};
+          for (const item of slice) {
+            if (map[item.id]) {
+              toCache[makeCacheKey(item)] = map[item.id];
+            }
+          }
+          rememberCoverUrls(toCache);
+
           const processedSet = new Set(slice.map((s) => s.id));
           setCurrentCollection((prev) => {
             if (!prev || prev.id !== colId) return prev;
@@ -1181,37 +1228,50 @@ export default function SearchBar() {
         )}
       </div>
 
-      {/* UNIFIED SPOTIFY-STYLE WIDE ARTIST HERO BANNER (NO DUPLICATE HEADER BELOW!) */}
+      {/* CLEAN CIRCULAR ARTIST PROFILE HEADER (Restored per user preference, zero duplicate block below!) */}
       {artistView && (
         <section className="space-y-5 animate-reveal">
           <div
-            className="relative rounded-3xl overflow-hidden min-h-[250px] sm:min-h-[310px] flex flex-col justify-end p-6 sm:p-8 shadow-2xl border"
+            className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-4 border-b"
             style={{ borderColor: 'var(--border-color)' }}
           >
-            {(artistView.artist.bannerImage || artistView.artist.picture) ? (
-              <img
-                src={artistView.artist.bannerImage || artistView.artist.picture}
-                alt={artistView.artist.name}
-                className="absolute inset-0 w-full h-full object-cover object-center scale-[1.03]"
-              />
-            ) : (
-              <div className="absolute inset-0 theme-surface" />
-            )}
+            <div className="flex items-center gap-5">
+              {artistView.artist.picture ? (
+                <img
+                  src={artistView.artist.picture}
+                  alt={artistView.artist.name}
+                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover shadow-2xl shrink-0"
+                />
+              ) : (
+                <div className="w-24 h-24 rounded-full theme-surface flex items-center justify-center shrink-0">
+                  <User className="w-10 h-10 opacity-50" />
+                </div>
+              )}
+              <div>
+                <span
+                  className="text-xs font-mono uppercase tracking-widest opacity-75"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
+                  PERFIL DE ARTISTA
+                </span>
+                <h2 className="text-2xl sm:text-4xl font-extrabold mt-0.5">
+                  {artistView.artist.name}
+                </h2>
+                <p className="text-xs sm:text-sm opacity-70 mt-1">
+                  {artistView.playlistCollection
+                    ? `${artistView.playlistCollection.tracks.length} éxitos en PlayList • `
+                    : ''}
+                  {artistView.albums.length} publicaciones en discografía
+                </p>
+              </div>
+            </div>
 
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  'linear-gradient(180deg, rgba(8,9,15,0.18) 0%, rgba(8,9,15,0.55) 52%, rgba(8,9,15,0.93) 100%)'
-              }}
-            />
-
-            <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
+            <div className="flex items-center gap-2 self-start md:self-center">
               {currentCollection && currentCollection.fromArtistDiscography && (
                 <button
                   type="button"
                   onClick={handleBackToArtistGrid}
-                  className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-lg"
+                  className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-md"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Volver a {RECORD_FILTERS.find((r) => r.id === discFilter)?.label || 'Discografía'}</span>
@@ -1221,31 +1281,10 @@ export default function SearchBar() {
               <button
                 type="button"
                 onClick={clearEverything}
-                className="px-3.5 py-2 rounded-full text-xs font-bold backdrop-blur-md bg-black/55 text-white hover:bg-black/75 transition"
+                className="px-4 py-2 rounded-full text-xs font-semibold theme-surface hover:opacity-100 opacity-80"
               >
                 ✕ Cerrar artista
               </button>
-            </div>
-
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div className="space-y-1.5 text-white">
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide">
-                  <BadgeCheck className="w-5 h-5 text-sky-400 fill-sky-400/20" />
-                  <span>Verificado/a por Spotify</span>
-                </div>
-                <h2 className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-none drop-shadow-lg">
-                  {artistView.artist.name}
-                </h2>
-                <p className="text-xs sm:text-sm text-white/85 font-medium pt-1">
-                  {artistView.artist.monthlyListeners
-                    ? `${artistView.artist.monthlyListeners} • `
-                    : ''}
-                  {artistView.playlistCollection
-                    ? `${artistView.playlistCollection.tracks.length} canciones populares • `
-                    : ''}
-                  {artistView.albums.length} lanzamientos en discografía
-                </p>
-              </div>
             </div>
           </div>
 

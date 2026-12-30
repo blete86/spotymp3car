@@ -23,13 +23,16 @@ const STORAGE_KEYS = {
   PLAYLISTS: 'sonarsync_mylists_v1',
   HISTORY: 'sonarsync_history_v1',
   THEME: 'sonarsync_theme_v3',
-  MODE: 'sonarsync_mode_v3',
+  THEME_MODES: 'sonarsync_theme_modes_v1',
+  LEGACY_MODE: 'sonarsync_mode_v3',
   THEME_WALLPAPERS: 'sonarsync_theme_wallpapers_v2',
   LEGACY_WALLPAPER: 'sonarsync_wallpaper_v1',
   CUSTOM_WALLPAPERS: 'sonarsync_custom_wallpapers_idb_v1',
-  WALLPAPER_OPACITY: 'sonarsync_wallpaper_dim_v2',
+  THEME_DIMS: 'sonarsync_theme_dims_v1',
+  LEGACY_DIM: 'sonarsync_wallpaper_dim_v2',
   SIDEBAR_GLASS: 'sonarsync_sidebar_glass_v1',
   THEME_COLORS: 'sonarsync_theme_colors_v1',
+  COVER_URL_CACHE: 'sonarsync_cover_urls_v1',
   QUOTA: 'sonarsync_quota_v3'
 };
 
@@ -99,7 +102,27 @@ export function AppProvider({ children }) {
     return getThemeMeta(saved).id;
   });
 
-  const [mode, setMode] = useState(() => localStorage.getItem(STORAGE_KEYS.MODE) || 'dark');
+  // Per-theme independent Dark/Light mode map!
+  // Daylight defaults to 'light', while all other themes default to 'dark' — switching out of Daylight never pollutes other themes!
+  const [themeModesMap, setThemeModesMap] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.THEME_MODES));
+      if (saved && typeof saved === 'object') return saved;
+    } catch {}
+    return { daylight: 'light' };
+  });
+
+  const mode = themeModesMap[theme] || (theme === 'daylight' ? 'light' : 'dark');
+  const setMode = useCallback(
+    (nextOrUpdater) => {
+      setThemeModesMap((prev) => {
+        const cur = prev[theme] || (theme === 'daylight' ? 'light' : 'dark');
+        const resolved = typeof nextOrUpdater === 'function' ? nextOrUpdater(cur) : nextOrUpdater;
+        return { ...prev, [theme]: resolved };
+      });
+    },
+    [theme]
+  );
 
   // Per-theme independent wallpaper map: { [themeId]: wallpaperId }
   const [themeWallpapersMap, setThemeWallpapersMap] = useState(() => {
@@ -114,10 +137,9 @@ export function AppProvider({ children }) {
     return {};
   });
 
-  // Custom user-uploaded wallpapers (stored in IndexedDB so large images never hit 5MB localStorage quota!)
+  // Custom user-uploaded wallpapers (stored in IndexedDB)
   const [customWallpapers, setCustomWallpapers] = useState([]);
 
-  // Active wallpaper for current theme
   const wallpaper = themeWallpapersMap[theme] || 'default';
   const setWallpaper = useCallback(
     (wallId) => {
@@ -129,15 +151,59 @@ export function AppProvider({ children }) {
     [theme]
   );
 
-  // Full 0..90% dimming range for smoky photo overlay
-  const [wallpaperDim, setWallpaperDim] = useState(() => {
-    const raw = localStorage.getItem(STORAGE_KEYS.WALLPAPER_OPACITY);
-    if (raw !== null) {
-      const v = Number(raw);
-      if (!isNaN(v) && v >= 0 && v <= 95) return v;
-    }
-    return 52;
+  // Per-theme independent dimming / smoky overlay map: { [themeId]: number (0..92) }
+  const [themeDimsMap, setThemeDimsMap] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.THEME_DIMS));
+      if (saved && typeof saved === 'object') return saved;
+      const legacyRaw = localStorage.getItem(STORAGE_KEYS.LEGACY_DIM);
+      if (legacyRaw !== null) {
+        const v = Number(legacyRaw);
+        if (!isNaN(v) && v >= 0 && v <= 95) return { [theme]: v };
+      }
+    } catch {}
+    return {};
   });
+
+  const wallpaperDim = themeDimsMap[theme] !== undefined ? Number(themeDimsMap[theme]) : 52;
+  const setWallpaperDim = useCallback(
+    (val) => {
+      setThemeDimsMap((prev) => ({
+        ...prev,
+        [theme]: Number(val)
+      }));
+    },
+    [theme]
+  );
+
+  // Lightweight Text-URL-only Mini-Cover Cache (capped at 800 URL strings ~55 KB total, 0 binary images in IndexedDB!)
+  const [coverUrlCache, setCoverUrlCache] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEYS.COVER_URL_CACHE)) || {};
+    } catch {
+      return {};
+    }
+  });
+
+  const rememberCoverUrls = useCallback((newMap = {}) => {
+    const entries = Object.entries(newMap).filter(([, url]) => Boolean(url));
+    if (!entries.length) return;
+    setCoverUrlCache((prev) => {
+      const merged = { ...prev };
+      for (const [k, u] of entries) {
+        merged[k] = u;
+      }
+      const keys = Object.keys(merged);
+      if (keys.length > 800) {
+        const toDrop = keys.slice(0, keys.length - 800);
+        for (const dk of toDrop) delete merged[dk];
+      }
+      try {
+        localStorage.setItem(STORAGE_KEYS.COVER_URL_CACHE, JSON.stringify(merged));
+      } catch {}
+      return merged;
+    });
+  }, []);
 
   // Melodies Left Sidebar Frosted Wallpaper Visibility & Adjustable Opacity!
   const [sidebarGlass, setSidebarGlass] = useState(() => {
@@ -163,9 +229,6 @@ export function AppProvider({ children }) {
 
   const setTheme = useCallback((nextTheme) => {
     setThemeState(nextTheme);
-    if (nextTheme === 'daylight') {
-      setMode('light');
-    }
   }, []);
 
   const updateCurrentThemeColors = useCallback(
@@ -482,8 +545,9 @@ export function AppProvider({ children }) {
     }
   });
 
-  // Sync & Storage Telemetry
-  const [syncStatus, setSyncStatus] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'error'
+  // Sync & Storage Telemetry (10-minute interval only when changes exist)
+  const [syncStatus, setSyncStatus] = useState('synced'); // 'synced' | 'dirty' | 'syncing' | 'error'
+  const [hasUnsyncedChanges, setHasUnsyncedChanges] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [storageInfo, setStorageInfo] = useState({
     persisted: false,
@@ -545,10 +609,10 @@ export function AppProvider({ children }) {
     root.setAttribute('data-theme', theme);
     root.setAttribute('data-mode', mode);
     localStorage.setItem(STORAGE_KEYS.THEME, theme);
-    localStorage.setItem(STORAGE_KEYS.MODE, mode);
+    localStorage.setItem(STORAGE_KEYS.THEME_MODES, JSON.stringify(themeModesMap));
     localStorage.setItem(STORAGE_KEYS.THEME_COLORS, JSON.stringify(themeColorsMap));
     idbSet(STORAGE_KEYS.THEME, theme);
-    idbSet(STORAGE_KEYS.MODE, mode);
+    idbSet(STORAGE_KEYS.THEME_MODES, themeModesMap);
     idbSet(STORAGE_KEYS.THEME_COLORS, themeColorsMap);
 
     const meta = getThemeMeta(theme);
@@ -598,12 +662,13 @@ export function AppProvider({ children }) {
     const resolvedP = computedStyle.getPropertyValue('--accent-primary').trim() || finalPrimary;
     const resolvedS = computedStyle.getPropertyValue('--accent-secondary').trim() || finalSecondary;
     updateDynamicFavicon(resolvedP, resolvedS, bgHex);
-  }, [theme, mode, themeColorsMap]);
+  }, [theme, mode, themeModesMap, themeColorsMap]);
 
   // Apply Per-Theme Wallpaper & Sidebar Glass
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.THEME_WALLPAPERS, JSON.stringify(themeWallpapersMap));
-    localStorage.setItem(STORAGE_KEYS.WALLPAPER_OPACITY, String(wallpaperDim));
+    localStorage.setItem(STORAGE_KEYS.THEME_DIMS, JSON.stringify(themeDimsMap));
+    idbSet(STORAGE_KEYS.THEME_DIMS, themeDimsMap);
     localStorage.setItem(STORAGE_KEYS.SIDEBAR_GLASS, JSON.stringify(sidebarGlass));
     idbSet(STORAGE_KEYS.THEME_WALLPAPERS, themeWallpapersMap);
     idbSet(STORAGE_KEYS.SIDEBAR_GLASS, sidebarGlass);
@@ -614,7 +679,7 @@ export function AppProvider({ children }) {
     } else {
       document.body.classList.remove('has-custom-wallpaper');
     }
-  }, [themeWallpapersMap, wallpaper, wallpaperDim, sidebarGlass, resolveWallpaperObj]);
+  }, [themeWallpapersMap, themeDimsMap, wallpaper, wallpaperDim, sidebarGlass, resolveWallpaperObj]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(config));
@@ -750,11 +815,11 @@ export function AppProvider({ children }) {
 
         const backupPayload = {
           app: 'SonarSync',
-          version: '1.9',
+          version: '2.0',
           theme,
-          mode,
+          themeModesMap,
           themeWallpapersMap: lightThemeWalls,
-          wallpaperDim,
+          themeDimsMap,
           sidebarGlass,
           themeColorsMap,
           crateState,
@@ -775,6 +840,8 @@ export function AppProvider({ children }) {
           }).catch(() => null)
         ]);
 
+        hasUnsyncedRef.current = false;
+        setHasUnsyncedChanges(false);
         setLastSyncedAt(new Date());
         setSyncStatus('synced');
         if (!silent) {
@@ -809,28 +876,46 @@ export function AppProvider({ children }) {
     ]
   );
 
-  // Automatic debounced background sync whenever lists, crates, themes or settings change!
+  // Mark state as having pending cloud sync changes (localStorage & IndexedDB already save instantaneously!)
   const initialMountSyncSkip = useRef(true);
+  const hasUnsyncedRef = useRef(false);
+  const syncNowRef = useRef(syncNow);
+  useEffect(() => {
+    syncNowRef.current = syncNow;
+  }, [syncNow]);
+
   useEffect(() => {
     if (!isUnlocked) return;
     if (initialMountSyncSkip.current) {
       initialMountSyncSkip.current = false;
       return;
     }
-    const timer = setTimeout(() => {
-      syncNow({ silent: true });
-    }, 2400);
-    return () => clearTimeout(timer);
+    hasUnsyncedRef.current = true;
+    setHasUnsyncedChanges(true);
+    setSyncStatus((prev) => (prev === 'syncing' ? prev : 'dirty'));
   }, [
     isUnlocked,
     crateState,
     myListsState,
     theme,
-    mode,
+    themeModesMap,
     themeWallpapersMap,
+    themeDimsMap,
     themeColorsMap,
     sidebarGlass
-  ]); // eslint-disable-line
+  ]);
+
+  // Background Cloud Sync ONLY ONCE EVERY 10 MINUTES (600,000 ms) AND ONLY IF CHANGES OCCURRED!
+  useEffect(() => {
+    if (!isUnlocked) return;
+    const TEN_MINUTES_MS = 10 * 60 * 1000;
+    const interval = setInterval(() => {
+      if (hasUnsyncedRef.current) {
+        syncNowRef.current({ silent: true });
+      }
+    }, TEN_MINUTES_MS);
+    return () => clearInterval(interval);
+  }, [isUnlocked]);
 
   // Auto-sync when browser regains focus or network reconnects
   useEffect(() => {
@@ -1367,6 +1452,8 @@ export function AppProvider({ children }) {
 
   const cleanTemporaryData = useCallback(async () => {
     await cleanUnnecessaryStorage();
+    localStorage.removeItem(STORAGE_KEYS.COVER_URL_CACHE);
+    setCoverUrlCache({});
     setHistory((prev) => prev.filter((h) => h.status !== 'searched'));
     await refreshStorageTelemetry();
     showToast('Cachés temporales y búsquedas sueltas limpiadas', 'success');
@@ -1375,13 +1462,13 @@ export function AppProvider({ children }) {
   const exportFullBackupJson = useCallback(() => {
     const payload = {
       app: 'SonarSync',
-      version: '1.9',
+      version: '2.0',
       exportedAt: new Date().toISOString(),
       theme,
-      mode,
+      themeModesMap,
       themeWallpapersMap,
       customWallpapers,
-      wallpaperDim,
+      themeDimsMap,
       sidebarGlass,
       themeColorsMap,
       config,
@@ -1420,7 +1507,7 @@ export function AppProvider({ children }) {
         throw new Error('El archivo JSON no parece una copia válida de SonarSync.');
       }
       if (parsed.theme) setThemeState(parsed.theme);
-      if (parsed.mode) setMode(parsed.mode);
+      if (parsed.themeModesMap) setThemeModesMap(parsed.themeModesMap);
       if (parsed.themeWallpapersMap) {
         setThemeWallpapersMap(parsed.themeWallpapersMap);
       } else if (parsed.wallpaper) {
@@ -1430,7 +1517,7 @@ export function AppProvider({ children }) {
         setCustomWallpapers(parsed.customWallpapers);
         await idbSet(STORAGE_KEYS.CUSTOM_WALLPAPERS, parsed.customWallpapers);
       }
-      if (parsed.wallpaperDim !== undefined) setWallpaperDim(Number(parsed.wallpaperDim));
+      if (parsed.themeDimsMap) setThemeDimsMap(parsed.themeDimsMap);
       if (parsed.sidebarGlass) setSidebarGlass(parsed.sidebarGlass);
       if (parsed.themeColorsMap) setThemeColorsMap(parsed.themeColorsMap);
       if (parsed.config) setConfig((prev) => ({ ...prev, ...parsed.config }));
@@ -1510,8 +1597,13 @@ export function AppProvider({ children }) {
         workerFetch,
         propagateResolvedUrl,
         syncStatus,
+        hasUnsyncedChanges,
         lastSyncedAt,
         syncNow,
+        coverUrlCache,
+        rememberCoverUrls,
+        themeModesMap,
+        themeDimsMap,
         currentCollection,
         setCurrentCollection,
         artistView,

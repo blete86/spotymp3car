@@ -690,22 +690,13 @@ export default function TrackList() {
                   #{String(trk.trackNumber || idx + 1).padStart(2, '0')}
                 </span>
 
-                {trk.cover ? (
+                {(trk.cover || currentCollection.cover) ? (
                   <img
-                    src={trk.cover}
+                    src={trk.cover || currentCollection.cover}
                     alt={trk.title}
                     loading="lazy"
-                    className="w-11 h-11 rounded-lg object-cover shrink-0 hidden sm:block shadow"
-                  />
-                ) : trk.needsCoverHydration ? (
-                  <div className="w-11 h-11 rounded-lg skeleton-shimmer shrink-0 hidden sm:block" />
-                ) : currentCollection.cover &&
-                  !currentCollection.isArtistPrimaryPlaylist &&
-                  !String(currentCollection.sourceType).includes('Playlist') ? (
-                  <img
-                    src={currentCollection.cover}
-                    alt={trk.title}
-                    className="w-11 h-11 rounded-lg object-cover shrink-0 hidden sm:block shadow"
+                    decoding="async"
+                    className="w-11 h-11 rounded-lg object-cover shrink-0 hidden sm:block shadow transition-opacity duration-300"
                   />
                 ) : (
                   <div className="w-11 h-11 rounded-lg theme-surface items-center justify-center shrink-0 hidden sm:flex">

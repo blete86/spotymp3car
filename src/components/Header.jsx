@@ -1,3 +1,4 @@
+import SyncCloudButton from './SyncCloudButton';
 import React from 'react';
 import {
   Disc3,
@@ -97,7 +98,7 @@ export default function Header({ activeTab, onNavigate }) {
               Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full theme-surface opacity-75">
-              v1.9
+              v2.0
             </span>
           </div>
         </div>
@@ -142,20 +143,7 @@ export default function Header({ activeTab, onNavigate }) {
 
         {/* Quick Sync + Telemetry + Theme/Wallpaper Dropdown */}
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => syncNow({ silent: false })}
-            disabled={syncStatus === 'syncing'}
-            title={`Sincronización automática activa (Última: ${syncTimeLabel}). Clic para sincronizar ahora.`}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-bold theme-surface hover:scale-105 transition"
-          >
-            {syncStatus === 'syncing' ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
-            ) : (
-              <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-            )}
-            <span className="hidden sm:inline">Sync</span>
-          </button>
+          <SyncCloudButton />
 
           <button
             onClick={refreshJDStatus}

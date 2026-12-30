@@ -219,7 +219,7 @@ export default function SettingsPanel() {
         {wallpaper !== 'default' && (
           <div className="p-4 rounded-2xl theme-elevated space-y-3 text-xs animate-reveal">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <span className="font-bold">Oscurecimiento / Velo ahumado sobre la foto:</span>
+              <span className="font-bold">Oscurecimiento / Velo ahumado independiente ({currentMeta.name}):</span>
               <span className="font-mono font-extrabold px-2.5 py-0.5 rounded-full theme-surface">
                 {wallpaperDim}%
               </span>
@@ -491,7 +491,7 @@ export default function SettingsPanel() {
               <span>IndexedDB Persistente, Auto-Sincronización y Copia JSON</span>
             </h2>
             <p className="text-xs opacity-70 mt-0.5">
-              SonarSync guarda automáticamente cada cambio en IndexedDB (<code className="font-mono">SonarSyncDB</code>) y sincroniza con tu Worker/KV.
+              Guardado local instantáneo en IndexedDB (<code className="font-mono">SonarSyncDB</code>) sin saturarlo con miniportadas (solo guarda enlaces ligeros) y sincronización remota cada 10 min solo si hubo cambios.
             </p>
           </div>
 

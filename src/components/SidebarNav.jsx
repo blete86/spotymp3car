@@ -1,3 +1,4 @@
+import SyncCloudButton from './SyncCloudButton';
 import React from 'react';
 import {
   Disc3,
@@ -100,25 +101,12 @@ export default function SidebarNav({ activeTab, onNavigate }) {
               <span className="font-extrabold text-lg tracking-tight block leading-none">
                 Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
               </span>
-              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v1.9</span>
+              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v2.0</span>
             </div>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => syncNow({ silent: false })}
-              disabled={syncStatus === 'syncing'}
-              title={`Sincronización automática activa (Última: ${syncTimeLabel}). Clic para sincronizar ahora.`}
-              className="px-2.5 py-1.5 rounded-full text-[10px] font-mono font-bold theme-surface flex items-center gap-1 hover:scale-105 transition"
-            >
-              {syncStatus === 'syncing' ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
-              ) : (
-                <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-              )}
-              <span>Sync</span>
-            </button>
+            <SyncCloudButton />
 
             <button
               onClick={lockApp}
