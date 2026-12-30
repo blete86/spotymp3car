@@ -1,5 +1,5 @@
 /**
- * SONARSYNC CLOUDFLARE WORKER (v2.0)
+ * SONARSYNC CLOUDFLARE WORKER (v2.1)
  * Listo para copiar y pegar directamente en el editor web de dash.cloudflare.com
  *
  * Variables en Settings -> Variables and Secrets de tu Worker:
@@ -24,7 +24,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/' || url.pathname === '/health') {
-      return jsonResponse({ service: 'SonarSync Worker v2.0', status: 'online' }, 200, corsHeaders);
+      return jsonResponse({ service: 'SonarSync Worker v2.1', status: 'online' }, 200, corsHeaders);
     }
 
     const clientKey = request.headers.get('X-Sonar-Key') || '';
@@ -97,12 +97,42 @@ export default {
         return jsonResponse(albumData, 200, corsHeaders);
       }
 
-      // 4. Full Paginated Artist Discography (with album / single / ep / compile types)
+      // 4. Full Paginated Artist Discography (with album / single / ep / compile types + KV cache)
       if (url.pathname === '/api/catalog/artist') {
-        const id = url.searchParams.get('id');
-        const name = url.searchParams.get('name') || '';
+        let id = url.searchParams.get('id') || '';
+        const name = (url.searchParams.get('name') || '').trim();
+        const cacheKey = `disc:v21:${id || name.toLowerCase()}`;
+        if (env.SONARSYNC_CACHE && (id || name)) {
+          try {
+            const cachedDisc = await env.SONARSYNC_CACHE.get(cacheKey, 'json');
+            if (cachedDisc && Array.isArray(cachedDisc.albums)) {
+              return jsonResponse(cachedDisc, 200, corsHeaders);
+            }
+          } catch {}
+        }
+        let resolvedPicture = '';
+        if (!id && name) {
+          try {
+            const dzArt = await safeFetchJson(
+              `https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=3`
+            );
+            const best =
+              (dzArt.data || []).find((a) => a.name.toLowerCase() === name.toLowerCase()) ||
+              dzArt.data?.[0];
+            if (best) {
+              id = String(best.id);
+              resolvedPicture = best.picture_xl || best.picture_big || '';
+            }
+          } catch {}
+        }
         const artistData = await handleArtistDiscography(id, name);
-        return jsonResponse(artistData, 200, corsHeaders);
+        const payload = { ...artistData, dzArtistId: id, picture: resolvedPicture };
+        if (env.SONARSYNC_CACHE && payload.albums?.length) {
+          await env.SONARSYNC_CACHE.put(cacheKey, JSON.stringify(payload), {
+            expirationTtl: 60 * 60 * 24
+          }).catch(() => {});
+        }
+        return jsonResponse(payload, 200, corsHeaders);
       }
 
       // 5. Spotify Public URL Resolver (track, album, playlist, artist + /intl-es/)
@@ -655,9 +685,20 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
   const entityType = match[1].toLowerCase();
   const entityId = match[2];
 
-  // 1. ARTIST URL — FAST PARALLEL FETCH!
-  // Returns immediately with the artist portrait on all tracks (`cover: picture`) AND `needsCoverHydration: true`
-  // so the UI opens instantaneously and swaps each song's individual cover in the background!
+  // Check KV fast-cache for instant <40ms repeat Spotify URL loads!
+  const spResolveCacheKey = `spres:v21:${entityType}:${entityId}`;
+  if (env?.SONARSYNC_CACHE) {
+    try {
+      const cachedSp = await env.SONARSYNC_CACHE.get(spResolveCacheKey, 'json');
+      if (cachedSp && (cachedSp.tracks?.length || cachedSp.artistAlbums?.length)) {
+        return cachedSp;
+      }
+    } catch {}
+  }
+
+  // 1. ARTIST URL — ULTRA-FAST PARALLEL FETCH (<250ms)!
+  // Returns top playlist tracks IMMEDIATELY without waiting on multi-page discography pagination;
+  // discography count & albums hydrate asynchronously right after tracks appear!
   if (entityType === 'artist') {
     const [embRes, oeRes] = await Promise.all([
       fetch(`https://open.spotify.com/embed/artist/${entityId}`, {
@@ -700,7 +741,6 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
                 title: item.title,
                 artist: item.subtitle ? item.subtitle.replace(/\u00a0/g, ' ') : artistName,
                 durationMs: item.duration || 0,
-                // Show artist photo immediately for 0-wait render, then hydrate individual cover in background!
                 cover: picture,
                 needsCoverHydration: true
               };
@@ -710,47 +750,24 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
       } catch {}
     }
 
-    let dzArtistId = '';
-    try {
-      const dzArt = await safeFetchJson(
-        `https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=3`
-      );
-      const best =
-        (dzArt.data || []).find((a) => a.name.toLowerCase() === artistName.toLowerCase()) ||
-        dzArt.data?.[0];
-      if (best) {
-        dzArtistId = String(best.id);
-        picture = best.picture_xl || best.picture_big || picture;
-      }
-    } catch {}
-
-    if (!playlistTracks.length && dzArtistId) {
-      try {
-        const topDz = await safeFetchJson(`https://api.deezer.com/artist/${dzArtistId}/top?limit=25`);
-        playlistTracks = (topDz.data || []).map((t, idx) => ({
-          id: `dz-top-${t.id}`,
-          trackNumber: idx + 1,
-          title: t.title,
-          artist: t.artist?.name || artistName,
-          album: t.album?.title || '',
-          durationMs: (t.duration || 0) * 1000,
-          cover: t.album?.cover_big || t.album?.cover_medium || picture,
-          needsCoverHydration: false
-        }));
-      } catch {}
-    }
-
-    const disc = await handleArtistDiscography(dzArtistId, artistName);
-
-    return {
+    const artistPayload = {
       id: `sp-art-${entityId}`,
       title: artistName || 'Artista Spotify',
       artist: artistName || 'Artista Spotify',
       cover: picture,
       sourceType: 'Spotify Artista',
-      artistAlbums: disc.albums || [],
+      artistAlbums: [],
+      needsDiscographyHydration: true,
       tracks: playlistTracks
     };
+
+    if (env?.SONARSYNC_CACHE && playlistTracks.length > 0) {
+      await env.SONARSYNC_CACHE.put(spResolveCacheKey, JSON.stringify(artistPayload), {
+        expirationTtl: 60 * 60 * 12
+      }).catch(() => {});
+    }
+
+    return artistPayload;
   }
 
   // 2. TRACK, ALBUM & PLAYLIST — FAST PARALLEL EMBED + OEMBED + OG:IMAGE HD COVER!
@@ -838,7 +855,7 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
                 'Spotify corta en 100 pistas las peticiones públicas sin cuenta Premium. Para cargar las +100/+500 completas de esta lista, arrastra su archivo CSV de Exportify.net en "+100 CSV / Varias URLs".';
             }
 
-            return {
+            const colPayload = {
               id: `sp-${entityType}-${entityId}`,
               title: entity.title || entity.name || oembedTitle || 'Spotify Playlist',
               artist: entityType === 'album' ? mainArtist : mainArtist || 'Spotify Playlist',
@@ -848,6 +865,13 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
               truncatedNote,
               tracks
             };
+            if (env?.SONARSYNC_CACHE) {
+              const ttl = entityType === 'playlist' ? 60 * 20 : 60 * 60 * 24;
+              await env.SONARSYNC_CACHE.put(spResolveCacheKey, JSON.stringify(colPayload), {
+                expirationTtl: ttl
+              }).catch(() => {});
+            }
+            return colPayload;
           }
         }
       }

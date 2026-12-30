@@ -115,6 +115,7 @@ export default function SearchBar() {
     setConfig,
     workerFetch,
     coverUrlCache,
+    lookupCachedCoverUrl,
     rememberCoverUrls,
     currentCollection,
     setCurrentCollection,
@@ -226,6 +227,7 @@ export default function SearchBar() {
           for (const item of slice) {
             if (map[item.id]) {
               toCache[makeCacheKey(item)] = map[item.id];
+              toCache[`id:${item.id}`] = map[item.id];
             }
           }
           rememberCoverUrls(toCache);
@@ -255,6 +257,51 @@ export default function SearchBar() {
       cancelled = true;
     };
   }, [currentCollection?.id, workerFetch, setCurrentCollection]); // eslint-disable-line
+
+  // Non-blocking background Discography Hydration for Spotify Artist URLs:
+  // Artist's top songs appear immediately, and discography albums/count populate silently right afterward!
+  useEffect(() => {
+    if (!artistView?.needsDiscographyHydration || !artistView?.artist?.name) return;
+    let cancelled = false;
+    const artName = artistView.artist.name;
+
+    (async () => {
+      try {
+        const discData = await workerFetch(
+          `/api/catalog/artist?name=${encodeURIComponent(artName)}`
+        );
+        if (cancelled) return;
+        const albums = discData.albums || [];
+        const hiResPic = discData.picture || '';
+        if (hiResPic) {
+          rememberCoverUrls({ [`art:${artName.toLowerCase()}`]: hiResPic });
+        }
+
+        setArtistView((prev) => {
+          if (!prev || prev.artist?.name !== artName) return prev;
+          return {
+            ...prev,
+            artist: {
+              ...prev.artist,
+              picture: prev.artist.picture || hiResPic
+            },
+            albums,
+            needsDiscographyHydration: false
+          };
+        });
+      } catch {
+        if (!cancelled) {
+          setArtistView((prev) =>
+            prev ? { ...prev, needsDiscographyHydration: false } : prev
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [artistView?.needsDiscographyHydration, artistView?.artist?.name, workerFetch, setArtistView, rememberCoverUrls]);
 
   const isSpotifyUrl = (text) =>
     /(?:open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist|artist)\/[a-zA-Z0-9]+|spotify:(track|album|playlist|artist):[a-zA-Z0-9]+)/i.test(
@@ -337,8 +384,21 @@ export default function SearchBar() {
   };
 
   const buildCollectionObject = (collectionData) => {
+    const cachedMainCover =
+      (collectionData.id && coverUrlCache[`col:${collectionData.id}`]) ||
+      collectionData.cover ||
+      '';
+
+    if (collectionData.id && cachedMainCover) {
+      rememberCoverUrls({ [`col:${collectionData.id}`]: cachedMainCover });
+    }
+
     const tracks = (collectionData.tracks || []).map((t, idx) => {
       const noisy = config.cleanStudioFilter && isNoisyBonusTrack(t.title);
+      const fastCachedCover = lookupCachedCoverUrl(t);
+      const initialCover = fastCachedCover || t.cover || cachedMainCover || '';
+      const stillNeedsHydration = fastCachedCover ? false : Boolean(t.needsCoverHydration);
+
       return {
         id: t.id || `trk-${Date.now()}-${idx}`,
         spotifyTrackId: t.spotifyTrackId || '',
@@ -347,8 +407,8 @@ export default function SearchBar() {
         artist: t.artist || collectionData.artist || 'Artista',
         album: t.album || collectionData.title || '',
         durationMs: t.durationMs || 0,
-        cover: t.cover || collectionData.cover || '',
-        needsCoverHydration: Boolean(t.needsCoverHydration),
+        cover: initialCover,
+        needsCoverHydration: stillNeedsHydration,
         selected: !noisy,
         noisyFlag: noisy,
         ytMatch: t.ytMatch || null,
@@ -362,7 +422,7 @@ export default function SearchBar() {
       title: collectionData.title || 'Selección Musical',
       artist: collectionData.artist || '',
       year: collectionData.year || '',
-      cover: collectionData.cover || tracks[0]?.cover || '',
+      cover: cachedMainCover || tracks[0]?.cover || '',
       sourceType: collectionData.sourceType || 'CD / Álbum',
       truncatedNote: collectionData.truncatedNote || '',
       fromArtistDiscography: Boolean(collectionData.fromArtistDiscography),
@@ -654,15 +714,19 @@ export default function SearchBar() {
                 })
               : null;
 
+          const cachedArtPic =
+            coverUrlCache[`art:${(data.artist || '').toLowerCase()}`] || data.cover || '';
+          if (data.artist && cachedArtPic) {
+            rememberCoverUrls({ [`art:${data.artist.toLowerCase()}`]: cachedArtPic });
+          }
+
           const nextArtView = {
             artist: {
               name: data.artist,
-              picture: data.cover,
-              bannerImage: data.bannerImage || data.cover,
-              monthlyListeners: data.monthlyListeners || 'Artista Verificado',
-              verified: true
+              picture: cachedArtPic
             },
-            albums: data.artistAlbums,
+            albums: data.artistAlbums || [],
+            needsDiscographyHydration: Boolean(data.needsDiscographyHydration),
             playlistCollection: plCol
           };
 
@@ -1228,67 +1292,10 @@ export default function SearchBar() {
         )}
       </div>
 
-      {/* CLEAN CIRCULAR ARTIST PROFILE HEADER (Restored per user preference, zero duplicate block below!) */}
+      {/* ARTIST TABS & UNIFIED HEADER (Zero duplication: full round Playlist-sized Artist Header lives in TrackList on PlayList tab, and right here when browsing Discography Grid!) */}
       {artistView && (
         <section className="space-y-5 animate-reveal">
-          <div
-            className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-4 border-b"
-            style={{ borderColor: 'var(--border-color)' }}
-          >
-            <div className="flex items-center gap-5">
-              {artistView.artist.picture ? (
-                <img
-                  src={artistView.artist.picture}
-                  alt={artistView.artist.name}
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover shadow-2xl shrink-0"
-                />
-              ) : (
-                <div className="w-24 h-24 rounded-full theme-surface flex items-center justify-center shrink-0">
-                  <User className="w-10 h-10 opacity-50" />
-                </div>
-              )}
-              <div>
-                <span
-                  className="text-xs font-mono uppercase tracking-widest opacity-75"
-                  style={{ color: 'var(--accent-primary)' }}
-                >
-                  PERFIL DE ARTISTA
-                </span>
-                <h2 className="text-2xl sm:text-4xl font-extrabold mt-0.5">
-                  {artistView.artist.name}
-                </h2>
-                <p className="text-xs sm:text-sm opacity-70 mt-1">
-                  {artistView.playlistCollection
-                    ? `${artistView.playlistCollection.tracks.length} éxitos en PlayList • `
-                    : ''}
-                  {artistView.albums.length} publicaciones en discografía
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 self-start md:self-center">
-              {currentCollection && currentCollection.fromArtistDiscography && (
-                <button
-                  type="button"
-                  onClick={handleBackToArtistGrid}
-                  className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-md"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Volver a {RECORD_FILTERS.find((r) => r.id === discFilter)?.label || 'Discografía'}</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={clearEverything}
-                className="px-4 py-2 rounded-full text-xs font-semibold theme-surface hover:opacity-100 opacity-80"
-              >
-                ✕ Cerrar artista
-              </button>
-            </div>
-          </div>
-
-          {/* Filter Tabs + Multi-Single Action Button + Sort Selector */}
+          {/* Filter Tabs + Back / Close Artist Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               {RECORD_FILTERS.map((f) => {
@@ -1318,7 +1325,7 @@ export default function SearchBar() {
                     ? artistView.albums.length
                     : artistView.albums.filter((a) => normalizeRecordCategory(a.recordType) === f.id).length;
 
-                if (f.id !== 'all' && count === 0) return null;
+                if (f.id !== 'all' && count === 0 && !artistView.needsDiscographyHydration) return null;
                 const active = discFilter === f.id && !currentCollection?.fromArtistDiscography;
                 return (
                   <button
@@ -1331,7 +1338,7 @@ export default function SearchBar() {
                   >
                     <span>{f.label}</span>
                     <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-black/20">
-                      {count}
+                      {artistView.needsDiscographyHydration && count === 0 ? '…' : count}
                     </span>
                   </button>
                 );
@@ -1339,7 +1346,6 @@ export default function SearchBar() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* Multi-Single Batch Load Button */}
               {showingDiscographyGrid && selectedSingleIds.length > 0 && (
                 <button
                   type="button"
@@ -1368,8 +1374,69 @@ export default function SearchBar() {
                   </select>
                 </div>
               )}
+
+              {currentCollection && currentCollection.fromArtistDiscography && (
+                <button
+                  type="button"
+                  onClick={handleBackToArtistGrid}
+                  className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-md"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Volver a {RECORD_FILTERS.find((r) => r.id === discFilter)?.label || 'Discografía'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={clearEverything}
+                className="px-4 py-2 rounded-full text-xs font-semibold theme-surface hover:opacity-100 opacity-80"
+              >
+                ✕ Cerrar artista
+              </button>
             </div>
           </div>
+
+          {/* When browsing Todos/Álbumes/Singles/EPs grid (TrackList hidden), keep the same round w-36/w-48 PERFIL DE ARTISTA header visible! */}
+          {showingDiscographyGrid && (
+            <div
+              className="flex flex-col sm:flex-row sm:items-center gap-6 pb-5 border-b"
+              style={{ borderColor: 'var(--border-color)' }}
+            >
+              {artistView.artist.picture ? (
+                <img
+                  src={artistView.artist.picture}
+                  alt={artistView.artist.name}
+                  className="w-36 h-36 sm:w-48 sm:h-48 rounded-full object-cover shadow-2xl shrink-0 transition-transform duration-500 hover:scale-[1.02]"
+                />
+              ) : (
+                <div className="w-36 h-36 sm:w-48 sm:h-48 rounded-full theme-surface flex items-center justify-center shrink-0">
+                  <User className="w-16 h-16 opacity-45" />
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="text-[11px] font-mono font-bold uppercase px-3 py-1 rounded-full theme-elevated"
+                    style={{ color: 'var(--accent-primary)' }}
+                  >
+                    PERFIL DE ARTISTA
+                  </span>
+                </div>
+                <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
+                  {artistView.artist.name}
+                </h2>
+                <p className="text-xs sm:text-sm opacity-75 font-medium">
+                  {artistView.playlistCollection
+                    ? `${artistView.playlistCollection.tracks.length} éxitos en PlayList • `
+                    : ''}
+                  {artistView.needsDiscographyHydration
+                    ? 'Cargando discografía…'
+                    : `${artistView.albums.length} publicaciones en discografía`}
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* DISCOGRAPHY GRID (Hidden once an album/EP/single is clicked so TrackList shows cleanly right below!) */}
           {showingDiscographyGrid && (

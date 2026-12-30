@@ -9,18 +9,23 @@ Aplicación web progresiva (**PWA**) 100 % alojada en **GitHub Pages**, respalda
 ### A. Publicar o actualizar Frontend en GitHub Pages
 1. En tu repositorio de GitHub verifica en **Settings → Pages → Source** que esté seleccionado **GitHub Actions**.
 2. Abre **github.dev** pulsando `.` en tu repositorio.
-3. Descomprime `sonarsync_project_v2.0.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
+3. Descomprime `sonarsync_project_v2.1.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
 4. Haz **Commit & Push**. En ~45 segundos GitHub Actions publicará la nueva versión.
 
 ### B. Actualizar Backend en Cloudflare Worker
 1. Entra en `dash.cloudflare.com` → **Workers & Pages** → tu Worker → **Edit code**.
-2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.0) y pulsa **Deploy**.
+2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.1) y pulsa **Deploy**.
 
 ---
 
 ## Historial Autoincremental de Revisiones (Changelog Acumulativo)
 
-* **v2.0 (Actual) — Carga Instantánea + Portadas en 2º Plano con Caché Ligera de URLs, Oscurecimiento/Modo Independiente por Tema, Portadas HD de Playlists y Sync Minimalista cada 10 Min:**
+* **v2.1 (Actual) — Cabecera Unificada de Artista con Foto Redonda del Tamaño de Playlist y Caché No-Bloqueante de Imágenes (0 ms):**
+  - **Cabecera de Artista Idéntica en Estructura a la de Playlist con Imagen Redonda (`w-36` / `w-48`):** Al explorar un artista, la cabecera muestra a la izquierda su imagen **siempre circular (`rounded-full`)** exactamente con el mismo tamaño (`144px / 192px`) que la portada cuadrada redondeada de las playlists, acompañada de la insignia **`PERFIL DE ARTISTA`**, el nombre del artista, la línea **`X éxitos en PlayList • XXX publicaciones en discografía`**, el estado de selección y a la derecha el bloque `2×2` de acciones (*Escuchar*, *Buscar Enlaces YouTube*, *A Mis Listas...*, *A Bandeja JD...*), eliminando la cabecera superior duplicada.
+  - **Aparición Instantánea de Canciones/Playlists e Imágenes Cacheadas sin Bloqueo:**
+    - Desacoplada en `worker/worker.js` la paginación de discografía respecto a la carga inicial de canciones de artista y añadida caché KV rápida (`spres:v21` y `disc:v21`), logrando que el listado de canciones aparezca al instante y el contador/rejilla de discografía se complete en segundo plano sin frenar la lista.
+    - Lectura síncrona en `0 ms` del diccionario local de URLs (`lookupCachedCoverUrl`) al construir cualquier canción, artista o playlist + caché HTTP *Cache-First* dedicada en el Service Worker (`sonarsync-covers-http-v1`, limitada a 260 miniaturas fuera de IndexedDB) para que las imágenes ya vistas aparezcan instantáneamente sin ralentizar jamás la carga de pistas ni engordar IndexedDB.
+* **v2.0 — Carga Instantánea + Portadas en 2º Plano con Caché Ligera de URLs, Oscurecimiento/Modo Independiente por Tema, Portadas HD de Playlists y Sync Minimalista cada 10 Min:**
   - **Oscurecimiento y Modo Oscuro/Claro Independientes por Tema (Fix `Daylight`):** Cada uno de los 6 temas recuerda de forma individual tanto su porcentaje de oscurecimiento (`themeDimsMap`) como su modo `Oscuro/Claro` (`themeModesMap`). Pasar por *Daylight Hi-Fi* (claro por defecto) ya no deja en modo claro al resto de temas.
   - **Restaurada Cabecera Circular Limpia de Artista (Sin Duplicados):** Recuperado el diseño de perfil de artista con retrato circular limpio que había antes del banner panorámico, manteniendo eliminada cualquier duplicidad de foto/título en la lista *Populares* inferior.
   - **Resolución Instantánea de URLs + Hidratación de Portadas en 2º Plano (0 Saturación en IndexedDB):** `/api/spotify/resolve` devuelve todas las pistas al instante mostrando inicialmente la portada principal y va cambiando las miniportadas individuales en segundo plano (`/api/covers/hydrate`). En el navegador solo se cachean las **direcciones URL de texto** (~75 bytes cada una, tope de 800 entradas ~60 KB) y **nunca** archivos binarios de imagen en IndexedDB.

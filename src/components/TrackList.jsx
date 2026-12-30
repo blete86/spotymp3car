@@ -17,7 +17,8 @@ import {
   ChevronDown,
   Filter,
   Disc3,
-  AlertTriangle
+  AlertTriangle,
+  User
 } from 'lucide-react';
 import { useApp, isNoisyBonusTrack } from '../context/AppContext';
 import { getThemeMeta } from '../utils/themes';
@@ -38,6 +39,7 @@ export default function TrackList() {
     propagateResolvedUrl,
     currentCollection,
     setCurrentCollection,
+    artistView,
     loadingCollection,
     requestAddToCrate,
     requestAddToMyList,
@@ -419,153 +421,179 @@ export default function TrackList() {
 
   return (
     <div className={`${isFluidTheme ? 'space-y-7' : 'theme-card p-5 sm:p-7 space-y-6'} animate-reveal`}>
-      {/* HERO COVER & ALBUM/PLAYLIST INFO — Spotify-style "Populares" compact header without repeating Artist photo when viewing Artist PlayList! */}
+      {/* UNIFIED HERO HEADER (Playlist Rounded-Square OR Artist Same-Size Circle `PERFIL DE ARTISTA` matching user mockup!) */}
       <div
-        className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-5 border-b"
+        className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b"
         style={{ borderColor: 'var(--border-color)' }}
       >
-        {currentCollection.isArtistPrimaryPlaylist ? (
-          <div className="flex items-center gap-4">
+        {(() => {
+          const isArtistProfile = Boolean(currentCollection.isArtistPrimaryPlaylist);
+          const displayCover = isArtistProfile
+            ? artistView?.artist?.picture || currentCollection.cover
+            : currentCollection.cover;
+          const badgeText = isArtistProfile
+            ? 'PERFIL DE ARTISTA'
+            : currentCollection.sourceType;
+          const displayTitle = isArtistProfile
+            ? artistView?.artist?.name || currentCollection.artist || currentCollection.title
+            : currentCollection.title;
+          const discCount = artistView?.albums?.length || 0;
+          const artistSubtitle = artistView?.needsDiscographyHydration
+            ? `${tracks.length} éxitos en PlayList • Cargando discografía…`
+            : `${tracks.length} éxitos en PlayList • ${discCount} publicaciones en discografía`;
+
+          const imageShapeClass = isArtistProfile
+            ? 'rounded-full'
+            : meta.layout === 'poster'
+            ? 'rounded-none'
+            : 'rounded-3xl';
+
+          return (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-6 min-w-0 flex-1">
+              {displayCover ? (
+                <img
+                  src={displayCover}
+                  alt={displayTitle}
+                  fetchPriority="high"
+                  decoding="async"
+                  className={`w-36 h-36 sm:w-48 sm:h-48 object-cover shadow-2xl shrink-0 transition-transform duration-500 hover:scale-[1.02] ${imageShapeClass}`}
+                />
+              ) : (
+                <div
+                  className={`w-36 h-36 sm:w-48 sm:h-48 theme-surface flex items-center justify-center shrink-0 ${imageShapeClass}`}
+                >
+                  {isArtistProfile ? (
+                    <User className="w-16 h-16 opacity-40" />
+                  ) : (
+                    <Disc3 className="w-16 h-16 opacity-40" />
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="text-[11px] font-mono font-bold uppercase px-3 py-1 rounded-full theme-elevated tracking-wider"
+                    style={{ color: 'var(--accent-primary)' }}
+                  >
+                    {badgeText}
+                  </span>
+                  {!isArtistProfile && currentCollection.year && (
+                    <span className="text-xs font-mono opacity-75">• {currentCollection.year}</span>
+                  )}
+                </div>
+
+                <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight break-words">
+                  {displayTitle}
+                </h2>
+
+                {isArtistProfile ? (
+                  <p className="text-sm sm:text-base font-medium opacity-80">
+                    {artistSubtitle}
+                  </p>
+                ) : (
+                  currentCollection.artist &&
+                  currentCollection.artist !== currentCollection.title && (
+                    <p className="text-base sm:text-lg font-semibold opacity-85">
+                      {currentCollection.artist}
+                    </p>
+                  )
+                )}
+
+                <p className="text-xs opacity-65 pt-0.5">
+                  {selectedTracks.length} de {tracks.length} canciones seleccionadas •{' '}
+                  {matchedSelectedTracks.length} con URL de YouTube lista
+                </p>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* RIGHT 2x2 ACTION BUTTONS GRID (Escuchar + Buscar Enlaces YouTube / A Mis Listas... + A Bandeja JD...) */}
+        <div className="flex flex-col gap-2.5 shrink-0 self-start lg:self-center">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={handlePlayAllSelected}
               disabled={!selectedTracks.length}
-              title="Reproducir canciones populares"
-              className="w-14 h-14 rounded-full flex items-center justify-center shadow-xl hover:scale-105 transition shrink-0 theme-btn-primary"
+              className="px-4 py-3 rounded-full text-xs font-bold theme-elevated hover:scale-[1.02] flex items-center gap-1.5 transition"
             >
-              <Play className="w-6 h-6 fill-current ml-0.5" />
+              <Play className="w-4 h-4 fill-current" style={{ color: 'var(--accent-primary)' }} />
+              <span>Escuchar ({selectedTracks.length})</span>
             </button>
-            <div>
-              <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight">Populares</h3>
-              <p className="text-xs opacity-70 mt-0.5">
-                {selectedTracks.length} de {tracks.length} canciones seleccionadas •{' '}
-                {matchedSelectedTracks.length} con URL de YouTube lista
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-col sm:flex-row sm:items-end gap-6">
-            {currentCollection.cover ? (
-              <img
-                src={currentCollection.cover}
-                alt={currentCollection.title}
-                className={`w-36 h-36 sm:w-48 sm:h-48 object-cover shadow-2xl shrink-0 transition-transform duration-500 hover:scale-[1.02] ${
-                  meta.layout === 'poster' ? 'rounded-none' : 'rounded-3xl'
-                }`}
-              />
-            ) : (
-              <div className="w-36 h-36 sm:w-48 sm:h-48 rounded-3xl theme-surface flex items-center justify-center shrink-0">
-                <Disc3 className="w-16 h-16 opacity-40" />
-              </div>
-            )}
 
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className="text-[11px] font-mono font-bold uppercase px-3 py-1 rounded-full theme-elevated"
-                  style={{ color: 'var(--accent-primary)' }}
-                >
-                  {currentCollection.sourceType}
-                </span>
-                {currentCollection.year && (
-                  <span className="text-xs font-mono opacity-75">• {currentCollection.year}</span>
-                )}
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
-                {currentCollection.title}
-              </h2>
-              {currentCollection.artist && currentCollection.artist !== currentCollection.title && (
-                <p className="text-base sm:text-lg font-semibold opacity-85">{currentCollection.artist}</p>
-              )}
-              <p className="text-xs opacity-65 pt-1">
-                {selectedTracks.length} de {tracks.length} canciones seleccionadas •{' '}
-                {matchedSelectedTracks.length} con URL de YouTube lista
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* PRIMARY ACTIONS: Play All, Smart Match, Mis Listas & Bandeja JD */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handlePlayAllSelected}
-            disabled={!selectedTracks.length}
-            className="px-4 py-3 rounded-full text-xs font-bold theme-elevated hover:scale-[1.02] flex items-center gap-1.5 transition"
-          >
-            <Play className="w-4 h-4 fill-current" style={{ color: 'var(--accent-primary)' }} />
-            <span>Escuchar ({selectedTracks.length})</span>
-          </button>
-
-          {!matchingActive ? (
-            <button
-              type="button"
-              onClick={() => runSmartMatch(false)}
-              disabled={!selectedTracks.length}
-              className="theme-btn-primary px-5 py-3 text-xs sm:text-sm flex items-center gap-2 shadow-xl"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>Buscar Enlaces YouTube</span>
-            </button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <div className="relative overflow-hidden h-11 w-52 rounded-full theme-surface flex items-center justify-center text-xs font-bold shadow-inner">
-                <div
-                  className="absolute inset-y-0 left-0 transition-all duration-300"
-                  style={{
-                    width: `${pct}%`,
-                    backgroundColor: 'var(--accent-primary)',
-                    opacity: 0.32
-                  }}
-                />
-                <div className="relative z-10 flex items-center gap-2 font-mono">
-                  <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--accent-primary)' }} />
-                  <span>
-                    {progress.done}/{progress.total} ({pct}%)
-                  </span>
-                </div>
-              </div>
-
+            {!matchingActive ? (
               <button
                 type="button"
-                onClick={() => {
-                  pauseRef.current = !pauseRef.current;
-                  setPaused(pauseRef.current);
-                }}
-                className="px-3 py-2.5 rounded-full text-xs font-bold theme-surface flex items-center gap-1"
+                onClick={() => runSmartMatch(false)}
+                disabled={!selectedTracks.length}
+                className="theme-btn-primary px-5 py-3 text-xs sm:text-sm flex items-center gap-2 shadow-xl"
               >
-                {paused ? (
-                  <>
-                    <PlayCircle className="w-4 h-4 text-emerald-400" /> Reanudar
-                  </>
-                ) : (
-                  <>
-                    <PauseCircle className="w-4 h-4 text-amber-400" /> Pausar
-                  </>
-                )}
+                <Sparkles className="w-4 h-4" />
+                <span>Buscar Enlaces YouTube</span>
               </button>
-            </div>
-          )}
+            ) : (
+              <div className="flex items-center gap-2">
+                <div className="relative overflow-hidden h-11 w-52 rounded-full theme-surface flex items-center justify-center text-xs font-bold shadow-inner">
+                  <div
+                    className="absolute inset-y-0 left-0 transition-all duration-300"
+                    style={{
+                      width: `${pct}%`,
+                      backgroundColor: 'var(--accent-primary)',
+                      opacity: 0.32
+                    }}
+                  />
+                  <div className="relative z-10 flex items-center gap-2 font-mono">
+                    <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+                    <span>
+                      {progress.done}/{progress.total} ({pct}%)
+                    </span>
+                  </div>
+                </div>
 
-          <button
-            type="button"
-            onClick={handleSaveToMyLists}
-            disabled={!selectedTracks.length}
-            className="px-4 py-3 rounded-full text-xs font-bold theme-surface hover:opacity-100 opacity-90 flex items-center gap-1.5 transition"
-          >
-            <ListPlus className="w-4 h-4" style={{ color: 'var(--accent-secondary)' }} />
-            <span>A Mis Listas...</span>
-          </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pauseRef.current = !pauseRef.current;
+                    setPaused(pauseRef.current);
+                  }}
+                  className="px-3 py-2.5 rounded-full text-xs font-bold theme-surface flex items-center gap-1"
+                >
+                  {paused ? (
+                    <>
+                      <PlayCircle className="w-4 h-4 text-emerald-400" /> Reanudar
+                    </>
+                  ) : (
+                    <>
+                      <PauseCircle className="w-4 h-4 text-amber-400" /> Pausar
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
 
-          <button
-            type="button"
-            onClick={handleAddToCrate}
-            disabled={matchingActive || !selectedTracks.length}
-            className="px-4 py-3 rounded-full text-xs font-bold theme-elevated hover:scale-[1.02] disabled:opacity-40 flex items-center gap-1.5 transition"
-          >
-            <PackagePlus className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-            <span>A Bandeja JD...</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleSaveToMyLists}
+              disabled={!selectedTracks.length}
+              className="px-4 py-2.5 rounded-full text-xs font-bold theme-surface hover:opacity-100 opacity-90 flex items-center gap-1.5 transition"
+            >
+              <ListPlus className="w-4 h-4" style={{ color: 'var(--accent-secondary)' }} />
+              <span>A Mis Listas...</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleAddToCrate}
+              disabled={matchingActive || !selectedTracks.length}
+              className="px-4 py-2.5 rounded-full text-xs font-bold theme-elevated hover:scale-[1.02] disabled:opacity-40 flex items-center gap-1.5 transition"
+            >
+              <PackagePlus className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+              <span>A Bandeja JD...</span>
+            </button>
+          </div>
         </div>
       </div>
 

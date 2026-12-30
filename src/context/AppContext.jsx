@@ -185,6 +185,25 @@ export function AppProvider({ children }) {
     }
   });
 
+  const lookupCachedCoverUrl = useCallback(
+    (trk = {}) => {
+      if (!trk) return '';
+      if (trk.spotifyTrackId && coverUrlCache[`sp:${trk.spotifyTrackId}`]) {
+        return coverUrlCache[`sp:${trk.spotifyTrackId}`];
+      }
+      if (trk.id && coverUrlCache[`id:${trk.id}`]) {
+        return coverUrlCache[`id:${trk.id}`];
+      }
+      const a = (trk.artist || '').toLowerCase().trim();
+      const t = (trk.title || '').toLowerCase().trim();
+      if (t && coverUrlCache[`q:${a}::${t}`]) {
+        return coverUrlCache[`q:${a}::${t}`];
+      }
+      return '';
+    },
+    [coverUrlCache]
+  );
+
   const rememberCoverUrls = useCallback((newMap = {}) => {
     const entries = Object.entries(newMap).filter(([, url]) => Boolean(url));
     if (!entries.length) return;
@@ -1601,6 +1620,7 @@ export function AppProvider({ children }) {
         lastSyncedAt,
         syncNow,
         coverUrlCache,
+        lookupCachedCoverUrl,
         rememberCoverUrls,
         themeModesMap,
         themeDimsMap,
