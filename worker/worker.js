@@ -140,26 +140,48 @@ function jsonResponse(obj, status = 200, extraHeaders = {}) {
 }
 
 /* ============================================================================
- * 1. LIVE AUTOCOMPLETE & CD CATALOG (Deezer + iTunes fallback)
+ * SAFE JSON FETCH HELPER (Prevents "Unexpected token 'R', Rate limit..." crashes)
+ * ==========================================================================*/
+async function safeFetchJson(url, options = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': 'SonarSync-PWA/1.3 (Audio Catalog Resolver)',
+      ...(options.headers || {})
+    }
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}: ${text.slice(0, 80)}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`Non-JSON response: ${text.slice(0, 80)}`);
+  }
+}
+
+/* ============================================================================
+ * 1. LIVE AUTOCOMPLETE & CD CATALOG (Deezer -> iTunes -> MusicBrainz fallback)
  * ==========================================================================*/
 async function handleAutocomplete(query, env) {
-  const cacheKey = `ac:v1:${query.toLowerCase()}`;
+  const cacheKey = `ac:v2:${query.toLowerCase()}`;
   if (env.SONARSYNC_CACHE) {
-    const cached = await env.SONARSYNC_CACHE.get(cacheKey, 'json');
-    if (cached) return cached;
+    try {
+      const cached = await env.SONARSYNC_CACHE.get(cacheKey, 'json');
+      if (cached) return cached;
+    } catch {
+      // Ignore KV read error
+    }
   }
 
+  // Engine A: Deezer Catalog API
   try {
-    const [albRes, trkRes, artRes] = await Promise.all([
-      fetch(`https://api.deezer.com/search/album?q=${encodeURIComponent(query)}&limit=6`),
-      fetch(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=6`),
-      fetch(`https://api.deezer.com/search/artist?q=${encodeURIComponent(query)}&limit=4`)
-    ]);
-
     const [albJson, trkJson, artJson] = await Promise.all([
-      albRes.json(),
-      trkRes.json(),
-      artRes.json()
+      safeFetchJson(`https://api.deezer.com/search/album?q=${encodeURIComponent(query)}&limit=6`),
+      safeFetchJson(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=6`),
+      safeFetchJson(`https://api.deezer.com/search/artist?q=${encodeURIComponent(query)}&limit=4`)
     ]);
 
     const payload = {
@@ -188,47 +210,108 @@ async function handleAutocomplete(query, env) {
       }))
     };
 
-    if (payload.albums.length || payload.tracks.length) {
+    if (payload.albums.length || payload.tracks.length || payload.artists.length) {
       if (env.SONARSYNC_CACHE) {
-        await env.SONARSYNC_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: 86400 });
+        await env.SONARSYNC_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: 86400 }).catch(() => {});
       }
       return payload;
     }
   } catch {
-    // Fallback to iTunes Search API if Deezer is throttled
+    // Cascade to iTunes if Deezer throttles or fails
   }
 
-  // iTunes fallback
-  const [itAlb, itSong] = await Promise.all([
-    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=album&limit=6`).then((r) => r.json()),
-    fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=6`).then((r) => r.json())
-  ]);
+  // Engine B: iTunes Search API (with safe JSON parsing against "Rate limit exceeded")
+  try {
+    const [itAlb, itSong] = await Promise.all([
+      safeFetchJson(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=album&limit=6`),
+      safeFetchJson(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=6`)
+    ]);
 
-  return {
-    albums: (itAlb.results || []).map((a) => ({
-      id: String(a.collectionId),
-      title: a.collectionName,
-      artist: a.artistName,
-      cover: (a.artworkUrl100 || '').replace('100x100', '300x300'),
-      source: 'itunes'
-    })),
-    tracks: (itSong.results || []).map((t) => ({
-      id: String(t.trackId),
-      title: t.trackName,
-      artist: t.artistName,
-      album: t.collectionName,
-      durationMs: t.trackTimeMillis || 0,
-      cover: (t.artworkUrl100 || '').replace('100x100', '300x300'),
-      source: 'itunes'
-    })),
-    artists: []
-  };
+    const payload = {
+      albums: (itAlb.results || []).map((a) => ({
+        id: String(a.collectionId),
+        title: a.collectionName,
+        artist: a.artistName,
+        cover: (a.artworkUrl100 || '').replace('100x100', '300x300'),
+        source: 'itunes'
+      })),
+      tracks: (itSong.results || []).map((t) => ({
+        id: String(t.trackId),
+        title: t.trackName,
+        artist: t.artistName,
+        album: t.collectionName,
+        durationMs: t.trackTimeMillis || 0,
+        cover: (t.artworkUrl100 || '').replace('100x100', '300x300'),
+        source: 'itunes'
+      })),
+      artists: []
+    };
+
+    if (payload.albums.length || payload.tracks.length) {
+      if (env.SONARSYNC_CACHE) {
+        await env.SONARSYNC_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: 86400 }).catch(() => {});
+      }
+      return payload;
+    }
+  } catch {
+    // Cascade to MusicBrainz if iTunes rate-limits Cloudflare IP
+  }
+
+  // Engine C: MusicBrainz Open API (Zero rate-limit issues with proper User-Agent)
+  try {
+    const mbJson = await safeFetchJson(
+      `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(query)}&fmt=json&limit=6`
+    );
+    return {
+      albums: (mbJson.releases || []).map((r) => ({
+        id: String(r.id),
+        title: r.title,
+        artist: r['artist-credit']?.[0]?.name || '',
+        cover: '',
+        year: r.date ? r.date.slice(0, 4) : '',
+        source: 'musicbrainz'
+      })),
+      tracks: [],
+      artists: []
+    };
+  } catch {
+    return { albums: [], tracks: [], artists: [] };
+  }
 }
 
 async function handleAlbumLookup(id, source) {
+  if (source === 'musicbrainz') {
+    const mb = await safeFetchJson(
+      `https://musicbrainz.org/ws/2/release/${encodeURIComponent(id)}?inc=recordings+artist-credits&fmt=json`
+    );
+    const mainArtist = mb['artist-credit']?.[0]?.name || '';
+    const media = mb.media || [];
+    const allTracks = [];
+    for (const disc of media) {
+      for (const trk of disc.tracks || []) {
+        allTracks.push({
+          id: String(trk.id),
+          trackNumber: allTracks.length + 1,
+          title: trk.title,
+          artist: trk['artist-credit']?.[0]?.name || mainArtist,
+          album: mb.title,
+          durationMs: trk.length || 0
+        });
+      }
+    }
+    return {
+      id: `mb-alb-${id}`,
+      title: mb.title || 'Álbum',
+      artist: mainArtist,
+      year: mb.date ? mb.date.slice(0, 4) : '',
+      cover: '',
+      sourceType: 'CD / MusicBrainz',
+      tracks: allTracks
+    };
+  }
+
   if (source === 'itunes') {
-    const res = await fetch(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=song`);
-    const data = await res.json();
+    const data = await safeFetchJson(`https://itunes.apple.com/lookup?id=${encodeURIComponent(id)}&entity=song`);
     const results = data.results || [];
     const col = results.find((r) => r.wrapperType === 'collection') || {};
     const songs = results.filter((r) => r.wrapperType === 'track');
@@ -251,8 +334,7 @@ async function handleAlbumLookup(id, source) {
   }
 
   // Default Deezer full album lookup
-  const res = await fetch(`https://api.deezer.com/album/${encodeURIComponent(id)}`);
-  const alb = await res.json();
+  const alb = await safeFetchJson(`https://api.deezer.com/album/${encodeURIComponent(id)}`);
   if (alb.error) throw new Error('No se encontró el álbum solicitado');
 
   const tracksRaw = alb.tracks?.data || [];
@@ -277,8 +359,7 @@ async function handleAlbumLookup(id, source) {
 async function handleArtistDiscography(id, name = '') {
   try {
     if (id) {
-      const res = await fetch(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=35`);
-      const data = await res.json();
+      const data = await safeFetchJson(`https://api.deezer.com/artist/${encodeURIComponent(id)}/albums?limit=35`);
       if (data.data && data.data.length > 0) {
         return {
           albums: data.data.map((a) => ({
@@ -297,140 +378,168 @@ async function handleArtistDiscography(id, name = '') {
   }
 
   if (name) {
-    const itRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=album&limit=25`);
-    const itData = await itRes.json();
-    return {
-      albums: (itData.results || []).map((a) => ({
-        id: String(a.collectionId),
-        title: a.collectionName,
-        year: a.releaseDate ? a.releaseDate.slice(0, 4) : '',
-        cover: (a.artworkUrl100 || '').replace('100x100', '300x300'),
-        recordType: 'album',
-        source: 'itunes'
-      }))
-    };
+    try {
+      const itData = await safeFetchJson(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=album&limit=25`
+      );
+      return {
+        albums: (itData.results || []).map((a) => ({
+          id: String(a.collectionId),
+          title: a.collectionName,
+          year: a.releaseDate ? a.releaseDate.slice(0, 4) : '',
+          cover: (a.artworkUrl100 || '').replace('100x100', '300x300'),
+          recordType: 'album',
+          source: 'itunes'
+        }))
+      };
+    } catch {
+      return { albums: [] };
+    }
   }
 
   return { albums: [] };
 }
 
 /* ============================================================================
- * 2. SPOTIFY PUBLIC URL RESOLVER (NO PREMIUM / NO DEV ACCOUNT NEEDED)
+ * 2. SPOTIFY PUBLIC URL RESOLVER (SUPPORTS /intl-es/, /embed/, spotify:URI)
  * ==========================================================================*/
 async function resolveSpotifyPublicUrl(rawUrl) {
-  const match = rawUrl.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|album|playlist)\/([a-zA-Z0-9]+)/i);
+  const uriMatch = rawUrl.match(/spotify:(track|album|playlist):([a-zA-Z0-9]+)/i);
+  const urlMatch = rawUrl.match(
+    /open\.spotify\.com\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?(track|album|playlist)\/([a-zA-Z0-9]+)/i
+  );
+
+  const match = uriMatch || urlMatch;
   if (!match) {
-    throw new Error('URL de Spotify no válida. Usa un enlace de track, album o playlist.');
+    throw new Error('URL de Spotify no válida. Usa un enlace de canción (track), álbum o playlist.');
   }
-  const [, entityType, entityId] = match;
+
+  const entityType = match[1].toLowerCase();
+  const entityId = match[2];
   const embedUrl = `https://open.spotify.com/embed/${entityType}/${entityId}`;
 
-  const res = await fetch(embedUrl, {
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-      'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
-    }
-  });
+  try {
+    const res = await fetch(embedUrl, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
+      }
+    });
 
-  if (!res.ok) {
-    throw new Error(`Spotify devolvió estado ${res.status} al leer el enlace público.`);
-  }
+    if (res.ok) {
+      const html = await res.text();
+      const nextDataMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+      if (nextDataMatch && nextDataMatch[1]) {
+        const parsed = JSON.parse(nextDataMatch[1]);
+        const entity = parsed?.props?.pageProps?.state?.data?.entity;
 
-  const html = await res.text();
+        if (entity) {
+          const cover =
+            entity.visualIdentity?.image?.[0]?.url ||
+            entity.coverArt?.sources?.[0]?.url ||
+            '';
 
-  // Parse __NEXT_DATA__ JSON inside Spotify Embed HTML
-  const nextDataMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-  if (nextDataMatch && nextDataMatch[1]) {
-    const parsed = JSON.parse(nextDataMatch[1]);
-    const entity = parsed?.props?.pageProps?.state?.data?.entity;
-
-    if (entity) {
-      const cover =
-        entity.visualIdentity?.image?.[0]?.url ||
-        entity.coverArt?.sources?.[0]?.url ||
-        '';
-
-      if (entityType === 'track') {
-        const artists = (entity.artists || []).map((a) => a.name).join(', ');
-        return {
-          id: `sp-track-${entityId}`,
-          title: entity.title || entity.name || 'Canción Spotify',
-          artist: artists,
-          cover,
-          sourceType: 'Spotify Track',
-          tracks: [
-            {
-              id: entity.id || entityId,
-              trackNumber: 1,
-              title: entity.title || entity.name,
+          if (entityType === 'track') {
+            const artists = (entity.artists || []).map((a) => a.name).join(', ');
+            return {
+              id: `sp-track-${entityId}`,
+              title: entity.title || entity.name || 'Canción Spotify',
               artist: artists,
-              durationMs: entity.duration || 0,
-              cover
+              cover,
+              sourceType: 'Spotify Track',
+              tracks: [
+                {
+                  id: entity.id || entityId,
+                  trackNumber: 1,
+                  title: entity.title || entity.name,
+                  artist: artists,
+                  durationMs: entity.duration || 0,
+                  cover
+                }
+              ]
+            };
+          }
+
+          const rawList = entity.trackList || [];
+          const mainArtist =
+            entity.subtitle ||
+            (entity.artists ? entity.artists.map((a) => a.name).join(', ') : '');
+
+          if (rawList.length > 0) {
+            const tracks = rawList.map((item, idx) => ({
+              id: item.uid || item.uri || `sp-${entityId}-${idx}`,
+              trackNumber: idx + 1,
+              title: item.title,
+              artist: item.subtitle ? item.subtitle.replace(/\u00a0/g, ' ') : mainArtist,
+              durationMs: item.duration || 0
+            }));
+
+            let truncatedNote = '';
+            if (entityType === 'playlist' && tracks.length >= 100) {
+              truncatedNote =
+                'Nota: El lector público sin cuenta Premium de Spotify entrega las primeras 100 pistas. Para playlists gigantes (+100/+500), usa el botón "Lotes / +100 CSV" con Exportify.';
             }
-          ]
-        };
+
+            return {
+              id: `sp-${entityType}-${entityId}`,
+              title: entity.title || entity.name || 'Colección Spotify',
+              artist: entityType === 'album' ? mainArtist : 'Spotify Playlist',
+              year: entity.releaseDate?.isoString ? entity.releaseDate.isoString.slice(0, 4) : '',
+              cover,
+              sourceType: entityType === 'album' ? 'Spotify Álbum' : 'Spotify Playlist',
+              truncatedNote,
+              tracks
+            };
+          }
+        }
       }
-
-      // Album or Playlist trackList in embed state
-      const rawList = entity.trackList || [];
-      const mainArtist =
-        entity.subtitle ||
-        (entity.artists ? entity.artists.map((a) => a.name).join(', ') : '');
-
-      const tracks = rawList.map((item, idx) => ({
-        id: item.uid || item.uri || `sp-${entityId}-${idx}`,
-        trackNumber: idx + 1,
-        title: item.title,
-        artist: item.subtitle ? item.subtitle.replace(/\u00a0/g, ' ') : mainArtist,
-        durationMs: item.duration || 0
-      }));
-
-      let truncatedNote = '';
-      if (entityType === 'playlist' && tracks.length >= 100) {
-        truncatedNote =
-          'Nota: El lector público sin cuenta Premium de Spotify entrega las primeras 100 pistas. Para playlists gigantes (+100/+500), usa el botón "Lotes / +100 CSV" con Exportify.';
-      }
-
-      return {
-        id: `sp-${entityType}-${entityId}`,
-        title: entity.title || entity.name || 'Colección Spotify',
-        artist: entityType === 'album' ? mainArtist : 'Spotify Playlist',
-        year: entity.releaseDate?.isoString ? entity.releaseDate.isoString.slice(0, 4) : '',
-        cover,
-        sourceType: entityType === 'album' ? 'Spotify Álbum' : 'Spotify Playlist',
-        truncatedNote,
-        tracks
-      };
     }
+  } catch {
+    // Fall through to oEmbed + Deezer/MusicBrainz CD hydration
   }
 
-  // Fallback to Spotify oEmbed + catalog lookup if __NEXT_DATA__ layout changes
-  const oembedRes = await fetch(
+  // Fallback: Spotify oEmbed (rarely rate-limited) + automatic full CD tracklist lookup in Deezer
+  const oe = await safeFetchJson(
     `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/${entityType}/${entityId}`)}`
   );
-  if (oembedRes.ok) {
-    const oe = await oembedRes.json();
-    const cleanTitle = oe.title || 'Spotify Audio';
-    return {
-      id: `sp-oe-${entityId}`,
-      title: cleanTitle,
-      artist: '',
-      cover: oe.thumbnail_url || '',
-      sourceType: 'Spotify oEmbed',
-      tracks: [
-        {
-          id: entityId,
-          trackNumber: 1,
-          title: cleanTitle,
-          artist: '',
-          durationMs: 0
-        }
-      ]
-    };
+  const cleanTitle = oe.title || 'Spotify Audio';
+
+  if (entityType === 'album') {
+    try {
+      const dzSearch = await safeFetchJson(
+        `https://api.deezer.com/search/album?q=${encodeURIComponent(cleanTitle)}&limit=3`
+      );
+      if (dzSearch.data && dzSearch.data.length > 0) {
+        const fullAlb = await handleAlbumLookup(String(dzSearch.data[0].id), 'deezer');
+        return {
+          ...fullAlb,
+          cover: oe.thumbnail_url || fullAlb.cover,
+          sourceType: 'Spotify Álbum (vía Catálogo CD)'
+        };
+      }
+    } catch {
+      // Return single item fallback if catalog match not found
+    }
   }
 
-  throw new Error('No se pudieron extraer los metadatos públicos de ese enlace de Spotify.');
+  return {
+    id: `sp-oe-${entityId}`,
+    title: cleanTitle,
+    artist: '',
+    cover: oe.thumbnail_url || '',
+    sourceType: 'Spotify oEmbed',
+    tracks: [
+      {
+        id: entityId,
+        trackNumber: 1,
+        title: cleanTitle,
+        artist: '',
+        durationMs: 0
+      }
+    ]
+  };
 }
 
 /* ============================================================================
