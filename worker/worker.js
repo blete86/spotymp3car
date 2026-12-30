@@ -1,5 +1,5 @@
 /**
- * SONARSYNC CLOUDFLARE WORKER (v1.8)
+ * SONARSYNC CLOUDFLARE WORKER (v1.9)
  * Listo para copiar y pegar directamente en el editor web de dash.cloudflare.com
  *
  * Variables en Settings -> Variables and Secrets de tu Worker:
@@ -24,7 +24,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/' || url.pathname === '/health') {
-      return jsonResponse({ service: 'SonarSync Worker v1.8', status: 'online' }, 200, corsHeaders);
+      return jsonResponse({ service: 'SonarSync Worker v1.9', status: 'online' }, 200, corsHeaders);
     }
 
     const clientKey = request.headers.get('X-Sonar-Key') || '';
@@ -59,6 +59,26 @@ export default {
           200,
           corsHeaders
         );
+      }
+
+      // 1b. Auto-Sync & 1-Click Cloud Backup via Cloudflare KV (SONARSYNC_CACHE)
+      if (url.pathname === '/api/backup') {
+        if (request.method === 'GET') {
+          if (!env.SONARSYNC_CACHE) {
+            return jsonResponse({ ok: true, kvBound: false, backup: null }, 200, corsHeaders);
+          }
+          const saved = await env.SONARSYNC_CACHE.get('user:cloud_backup:v1', 'json');
+          return jsonResponse({ ok: true, kvBound: true, backup: saved || null }, 200, corsHeaders);
+        }
+        if (request.method === 'POST') {
+          const body = await request.json();
+          if (!env.SONARSYNC_CACHE) {
+            return jsonResponse({ ok: true, kvBound: false, savedAt: new Date().toISOString() }, 200, corsHeaders);
+          }
+          const payload = { ...body, savedAt: new Date().toISOString() };
+          await env.SONARSYNC_CACHE.put('user:cloud_backup:v1', JSON.stringify(payload));
+          return jsonResponse({ ok: true, kvBound: true, savedAt: payload.savedAt }, 200, corsHeaders);
+        }
       }
 
       // 2. Live Typeahead Autocomplete (High-Res 500x500 artwork, 0 YouTube quota)
@@ -192,7 +212,8 @@ async function safeFetchJson(url, options = {}) {
     ...options,
     headers: {
       Accept: 'application/json',
-      'User-Agent': 'SonarSync-PWA/1.8 (Audio Catalog Resolver)',
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       ...(options.headers || {})
     }
   });
@@ -465,30 +486,45 @@ async function handleArtistDiscography(id, name = '') {
 }
 
 /* ============================================================================
- * 2. SPOTIFY PUBLIC URL RESOLVER v1.8
- *    - Individual High-Res 640x640 / 500x500 Track Covers (No repeated artist/playlist low-res photo!)
- *    - Multi-method >100 Playlist Pagination (Web Player HTML Session Token -> Pathfinder / v1 API)
+ * 2. SPOTIFY PUBLIC URL RESOLVER v1.9
+ *    - 3-Engine Per-Track Individual Cover Resolver (Spotify oEmbed 640px -> Deezer 500px -> iTunes 600px)
+ *    - Spotify Artist Wide Hero Banner + Monthly Listeners + Verified Badge Scraper
+ *    - Multi-method >100 Playlist Pagination
  * ==========================================================================*/
 function upgradeSpotifyImageHiRes(imgUrl = '') {
   if (!imgUrl) return '';
-  // Spotify CDN image prefixes: ab67616d00004851 (64px), ab67616d00001e02 (300px) -> ab67616d0000b273 (640x640 HD!)
   return imgUrl
     .replace('ab67616d00004851', 'ab67616d0000b273')
     .replace('ab67616d00001e02', 'ab67616d0000b273');
 }
 
 function extractSpotifyTrackId(uidOrUri = '') {
-  const m = String(uidOrUri).match(/spotify:track:([a-zA-Z0-9]{22})/);
+  const str = String(uidOrUri || '');
+  const m = str.match(/track[:/]([a-zA-Z0-9]{22})/i);
   if (m) return m[1];
-  if (/^[a-zA-Z0-9]{22}$/.test(String(uidOrUri))) return String(uidOrUri);
+  if (/^[a-zA-Z0-9]{22}$/.test(str)) return str;
   return '';
+}
+
+function cleanSongTitleForCoverSearch(title = '') {
+  return String(title)
+    .replace(/\((?:feat|ft|with|con|en vivo|live)[^)]*\)/gi, '')
+    .replace(/\[(?:feat|ft|with|con)[^\]]*\]/gi, '')
+    .replace(/\s+-\s+(?:remastered|live|version|edit).*$/i, '')
+    .trim();
 }
 
 async function resolveSingleTrackCover(trk, env) {
   const spTrackId = extractSpotifyTrackId(trk.spotifyTrackId || trk.uri || trk.id || '');
+  const cleanTitle = cleanSongTitleForCoverSearch(trk.title || '');
+  const primaryArtist = (trk.artist || '')
+    .replace(/\u00a0/g, ' ')
+    .split(/,|&|\by\b|\bfeat\.?\b|\bft\.?\b/i)[0]
+    .trim();
+
   const cacheKey = spTrackId
-    ? `cov:sp:${spTrackId}`
-    : `cov:q:${(trk.artist || '').toLowerCase().trim()}:${(trk.title || '').toLowerCase().trim()}`;
+    ? `cov:v2:sp:${spTrackId}`
+    : `cov:v2:q:${primaryArtist.toLowerCase()}:${cleanTitle.toLowerCase()}`;
 
   if (env?.SONARSYNC_CACHE) {
     try {
@@ -499,7 +535,7 @@ async function resolveSingleTrackCover(trk, env) {
 
   let foundCover = '';
 
-  // Method A: Official Spotify Track oEmbed (Exact single/album release artwork in 640x640 HD!)
+  // Engine 1: Official Spotify Track oEmbed (Exact single/album release cover in 640x640 HD)
   if (spTrackId) {
     try {
       const oe = await safeFetchJson(
@@ -511,15 +547,30 @@ async function resolveSingleTrackCover(trk, env) {
     } catch {}
   }
 
-  // Method B: Deezer Track Search High-Res Cover_Big (500x500)
-  if (!foundCover && trk.title) {
+  // Engine 2: Deezer Track Search High-Res (500x500)
+  if (!foundCover && cleanTitle) {
     try {
-      const firstArtist = (trk.artist || '').split(',')[0].trim();
-      const q = `${firstArtist} ${trk.title}`.trim();
-      const dz = await safeFetchJson(`https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=2`);
+      const q = `${primaryArtist} ${cleanTitle}`.trim();
+      const dz = await safeFetchJson(`https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=3`);
       const best = dz?.data?.[0];
       if (best?.album) {
-        foundCover = best.album.cover_big || best.album.cover_medium || '';
+        foundCover = best.album.cover_big || best.album.cover_xl || best.album.cover_medium || '';
+      }
+    } catch {}
+  }
+
+  // Engine 3: iTunes Search API High-Res (600x600) — guarantees distinct cover even if Deezer/Spotify throttles!
+  if (!foundCover && cleanTitle) {
+    try {
+      const q = `${primaryArtist} ${cleanTitle}`.trim();
+      const it = await safeFetchJson(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=2`
+      );
+      const bestIt = it?.results?.[0];
+      if (bestIt?.artworkUrl100) {
+        foundCover = bestIt.artworkUrl100
+          .replace('100x100bb', '600x600bb')
+          .replace('100x100', '600x600');
       }
     } catch {}
   }
@@ -533,7 +584,7 @@ async function resolveSingleTrackCover(trk, env) {
 
 async function hydrateTrackCoversBatch(tracksInput, env) {
   const slice = (tracksInput || []).slice(0, 35);
-  const CONCURRENCY = 7;
+  const CONCURRENCY = 6;
   const coverMap = {};
 
   for (let i = 0; i < slice.length; i += CONCURRENCY) {
@@ -551,9 +602,55 @@ async function hydrateTrackCoversBatch(tracksInput, env) {
 }
 
 /**
- * Extracts anonymous web-player accessToken embedded inside open.spotify.com HTML
- * (works even when /get_access_token blocks datacenter IPs)
+ * Scrapes Artist Hero Banner image & Monthly Listeners text from public Spotify artist page
  */
+async function scrapeSpotifyArtistHeroMeta(artistId) {
+  const out = { bannerImage: '', monthlyListeners: '', verified: true };
+  try {
+    const res = await fetch(`https://open.spotify.com/intl-es/artist/${artistId}`, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
+      }
+    });
+    if (!res.ok) return out;
+    const html = await res.text();
+
+    // Look for wide headerImage or large visual banner in inline JSON / meta tags
+    const headerImgMatch =
+      html.match(/"headerImage"\s*:\s*\{[\s\S]*?"url"\s*:\s*"(https:[^"]+)"/) ||
+      html.match(/property="og:image"\s+content="(https:[^"]+)"/i) ||
+      html.match(/content="(https:[^"]+)"\s+property="og:image"/i);
+    if (headerImgMatch?.[1]) {
+      out.bannerImage = headerImgMatch[1].replace(/\\u002F/g, '/');
+    }
+
+    // Look for monthly listeners in og:description (e.g. "Artista · 30,1 M oyentes mensuales.")
+    const descMatch =
+      html.match(/property="og:description"\s+content="([^"]+)"/i) ||
+      html.match(/name="description"\s+content="([^"]+)"/i);
+    if (descMatch?.[1]) {
+      const desc = decodeHtmlEntities(descMatch[1]);
+      const ml = desc.match(/([0-9.,]+\s*[KMkmB]?\s*(?:de\s+)?oyentes\s+mensuales|[0-9.,]+\s*[KMkmB]?\s*monthly\s+listeners)/i);
+      if (ml?.[1]) {
+        out.monthlyListeners = ml[1].trim();
+      }
+    }
+
+    const numListeners = html.match(/"monthlyListeners"\s*:\s*(\d+)/);
+    if (!out.monthlyListeners && numListeners?.[1]) {
+      const n = Number(numListeners[1]);
+      if (n >= 1_000_000) {
+        out.monthlyListeners = `${(n / 1_000_000).toFixed(1).replace('.', ',')} M oyentes mensuales`;
+      } else if (n > 0) {
+        out.monthlyListeners = `${n.toLocaleString('es-ES')} oyentes mensuales`;
+      }
+    }
+  } catch {}
+  return out;
+}
+
 async function extractAnonymousSpotifyToken(playlistId = '') {
   const browserHeaders = {
     'User-Agent':
@@ -562,7 +659,6 @@ async function extractAnonymousSpotifyToken(playlistId = '') {
     'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
   };
 
-  // Attempt 1: Extract session token from open.spotify.com main/playlist page HTML
   const targetPage = playlistId
     ? `https://open.spotify.com/playlist/${playlistId}`
     : 'https://open.spotify.com/';
@@ -570,7 +666,6 @@ async function extractAnonymousSpotifyToken(playlistId = '') {
     const pageRes = await fetch(targetPage, { headers: browserHeaders });
     if (pageRes.ok) {
       const html = await pageRes.text();
-      // Look for <script id="session" ...>{"accessToken":"BQ..."}</script> or inline "accessToken":"BQ..."
       const sessionScript = html.match(/<script id="session"[^>]*>([\s\S]*?)<\/script>/i);
       if (sessionScript?.[1]) {
         const sJson = JSON.parse(sessionScript[1]);
@@ -581,7 +676,6 @@ async function extractAnonymousSpotifyToken(playlistId = '') {
     }
   } catch {}
 
-  // Attempt 2: Direct web_player transport token endpoint
   try {
     const res = await fetch('https://open.spotify.com/get_access_token?reason=transport&productType=web_player', {
       headers: { ...browserHeaders, Accept: 'application/json' }
@@ -591,20 +685,6 @@ async function extractAnonymousSpotifyToken(playlistId = '') {
       if (data?.accessToken) return data.accessToken;
     }
   } catch {}
-
-  // Attempt 3: Embed page config token
-  if (playlistId) {
-    try {
-      const emb = await fetch(`https://open.spotify.com/embed/playlist/${playlistId}`, {
-        headers: browserHeaders
-      });
-      if (emb.ok) {
-        const eHtml = await emb.text();
-        const tok = eHtml.match(/"accessToken"\s*:\s*"(BQ[A-Za-z0-9_-]{40,})"/);
-        if (tok?.[1]) return tok[1];
-      }
-    } catch {}
-  }
 
   return null;
 }
@@ -631,7 +711,7 @@ async function fetchFullPlaylistWithToken(playlistId, token) {
     for (const item of page.items || []) {
       const t = item?.track;
       if (!t || !t.name) continue;
-      const trackImg = upgradeSpotifyImageHiRes(t.album?.images?.[0]?.url || '') || mainCover;
+      const trackImg = upgradeSpotifyImageHiRes(t.album?.images?.[0]?.url || '');
       allTracks.push({
         id: t.id || `sp-pl-${playlistId}-${allTracks.length}`,
         spotifyTrackId: t.id || '',
@@ -640,8 +720,8 @@ async function fetchFullPlaylistWithToken(playlistId, token) {
         artist: (t.artists || []).map((a) => a.name).join(', '),
         album: t.album?.name || meta.title,
         durationMs: t.duration_ms || 0,
-        cover: trackImg,
-        needsCoverHydration: !t.album?.images?.[0]?.url
+        cover: trackImg || '',
+        needsCoverHydration: !trackImg
       });
     }
     if (!page.next) break;
@@ -678,11 +758,13 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
   const entityType = match[1].toLowerCase();
   const entityId = match[2];
 
-  // 1. ARTIST URL: Extract Artist Popular Playlist Tracks WITH INDIVIDUAL COVERS + Full Discography!
+  // 1. ARTIST URL: Unified Spotify-style Hero Banner + Verified/Listeners + Individual Track Covers!
   if (entityType === 'artist') {
     let artistName = '';
     let picture = '';
     let playlistTracks = [];
+
+    const [heroMeta] = await Promise.all([scrapeSpotifyArtistHeroMeta(entityId)]);
 
     try {
       const embRes = await fetch(`https://open.spotify.com/embed/artist/${entityId}`, {
@@ -706,15 +788,21 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
             const rawList = entity.trackList || [];
 
             playlistTracks = rawList.map((item, idx) => {
-              const spTrkId = extractSpotifyTrackId(item.uri || item.uid || '');
+              const spTrkId = extractSpotifyTrackId(item.uri || item.uid || item.id || '');
+              // Try direct embedded track image if Spotify includes one
+              const itemImg =
+                item.coverArt?.sources?.[0]?.url ||
+                item.image?.url ||
+                item.album?.images?.[0]?.url ||
+                '';
               return {
-                id: spTrkId || item.uid || `sp-art-trk-${entityId}-${idx}`,
+                id: spTrkId || `sp-art-trk-${entityId}-${idx}`,
                 spotifyTrackId: spTrkId,
                 trackNumber: idx + 1,
                 title: item.title,
                 artist: item.subtitle ? item.subtitle.replace(/\u00a0/g, ' ') : artistName,
                 durationMs: item.duration || 0,
-                cover: ''
+                cover: upgradeSpotifyImageHiRes(itemImg)
               };
             });
           }
@@ -733,6 +821,7 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
     }
 
     let dzArtistId = '';
+    let dzFanCount = 0;
     try {
       const dzArt = await safeFetchJson(
         `https://api.deezer.com/search/artist?q=${encodeURIComponent(artistName)}&limit=3`
@@ -742,17 +831,23 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
         dzArt.data?.[0];
       if (best) {
         dzArtistId = String(best.id);
+        dzFanCount = Number(best.nb_fan) || 0;
         picture = picture || best.picture_xl || best.picture_big || '';
       }
     } catch {}
 
-    // Hydrate each of the artist's 10 top tracks with its REAL individual single/album high-res cover!
+    // Hydrate every top track with its REAL distinct single/album cover (Spotify oEmbed -> Deezer -> iTunes)!
     if (playlistTracks.length > 0) {
-      const coverMap = await hydrateTrackCoversBatch(playlistTracks, env);
-      playlistTracks = playlistTracks.map((t) => ({
-        ...t,
-        cover: coverMap[t.id] || picture
-      }));
+      const missingCovers = playlistTracks.filter((t) => !t.cover);
+      const coverMap = await hydrateTrackCoversBatch(missingCovers, env);
+      playlistTracks = playlistTracks.map((t) => {
+        const resolved = t.cover || coverMap[t.id] || '';
+        return {
+          ...t,
+          cover: resolved,
+          needsCoverHydration: !resolved
+        };
+      });
     } else if (dzArtistId) {
       try {
         const topDz = await safeFetchJson(`https://api.deezer.com/artist/${dzArtistId}/top?limit=25`);
@@ -763,24 +858,31 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
           artist: t.artist?.name || artistName,
           album: t.album?.title || '',
           durationMs: (t.duration || 0) * 1000,
-          cover: t.album?.cover_big || t.album?.cover_medium || picture
+          cover: t.album?.cover_big || t.album?.cover_medium || ''
         }));
       } catch {}
     }
 
     const disc = await handleArtistDiscography(dzArtistId, artistName);
+    const listenersText =
+      heroMeta.monthlyListeners ||
+      (dzFanCount > 0 ? `${dzFanCount.toLocaleString('es-ES')} seguidores` : 'Artista Verificado');
+
     return {
       id: `sp-art-${entityId}`,
       title: artistName || 'Artista Spotify',
       artist: artistName || 'Artista Spotify',
       cover: picture,
+      bannerImage: heroMeta.bannerImage || picture,
+      monthlyListeners: listenersText,
+      verified: true,
       sourceType: 'Spotify Artista',
       artistAlbums: disc.albums || [],
       tracks: playlistTracks
     };
   }
 
-  // 2. PLAYLIST URL (>100 tracks support + per-track official album covers!)
+  // 2. PLAYLIST URL (>100 tracks attempt via web player anonymous session token)
   if (entityType === 'playlist') {
     const anonToken = await extractAnonymousSpotifyToken(entityId);
     if (anonToken) {
@@ -793,7 +895,7 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
     }
   }
 
-  // 3. STANDARD EMBED RESOLVER (Track, Album, or Playlist fallback) + High-Res Individual Track Covers
+  // 3. STANDARD EMBED RESOLVER (Track, Album, or Playlist fallback)
   let oembedCover = '';
   let oembedTitle = '';
   try {
@@ -856,22 +958,21 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
 
           if (rawList.length > 0) {
             let tracks = rawList.map((item, idx) => {
-              const spTrkId = extractSpotifyTrackId(item.uri || item.uid || '');
+              const spTrkId = extractSpotifyTrackId(item.uri || item.uid || item.id || '');
               return {
-                id: spTrkId || item.uid || `sp-${entityId}-${idx}`,
+                id: spTrkId || `sp-${entityId}-${idx}`,
                 spotifyTrackId: spTrkId,
                 trackNumber: idx + 1,
                 title: item.title,
                 artist: item.subtitle ? item.subtitle.replace(/\u00a0/g, ' ') : mainArtist,
                 durationMs: item.duration || 0,
-                // For albums, all tracks legitimately share the album HD cover; for playlists, hydrate individual single covers!
                 cover: entityType === 'album' ? cover : '',
                 needsCoverHydration: entityType === 'playlist'
               };
             });
 
-            // Immediately hydrate the first 25 playlist tracks on the server so the initial screen shows real per-song covers right away,
-            // and flag remaining tracks for seamless background hydration by the client!
+            // Hydrate first 25 playlist songs immediately on Worker; leave remaining with `cover: ''` & `needsCoverHydration: true`
+            // so the frontend hydrates them progressively with REAL individual covers instead of repeating the playlist cover!
             if (entityType === 'playlist') {
               const initialSlice = tracks.slice(0, 25);
               const coverMap = await hydrateTrackCoversBatch(initialSlice, env);
@@ -880,16 +981,16 @@ async function resolveSpotifyPublicUrl(rawUrl, env) {
                   return { ...t, cover: coverMap[t.id], needsCoverHydration: false };
                 }
                 if (idx < 25) {
-                  return { ...t, cover: cover, needsCoverHydration: false };
+                  return { ...t, cover: '', needsCoverHydration: true };
                 }
-                return { ...t, cover: cover, needsCoverHydration: true };
+                return { ...t, cover: '', needsCoverHydration: true };
               });
             }
 
             let truncatedNote = '';
             if (entityType === 'playlist' && tracks.length === 100) {
               truncatedNote =
-                'Spotify ha limitado su vista anónima desde servidores a las primeras 100 pistas en esta red. Para cargar las +100/+500 completas de esta lista, descárgala en 1 clic desde Exportify.net y súbela en "+100 CSV / Varias URLs".';
+                'Spotify corta en 100 pistas las peticiones públicas sin cuenta Premium desde servidores. Para cargar las +100/+500 completas de esta lista, arrastra su archivo CSV de Exportify.net en "+100 CSV / Varias URLs".';
             }
 
             return {

@@ -419,50 +419,71 @@ export default function TrackList() {
 
   return (
     <div className={`${isFluidTheme ? 'space-y-7' : 'theme-card p-5 sm:p-7 space-y-6'} animate-reveal`}>
-      {/* HERO COVER & ALBUM/PLAYLIST INFO */}
+      {/* HERO COVER & ALBUM/PLAYLIST INFO — Spotify-style "Populares" compact header without repeating Artist photo when viewing Artist PlayList! */}
       <div
-        className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b"
+        className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-5 border-b"
         style={{ borderColor: 'var(--border-color)' }}
       >
-        <div className="flex flex-col sm:flex-row sm:items-end gap-6">
-          {currentCollection.cover ? (
-            <img
-              src={currentCollection.cover}
-              alt={currentCollection.title}
-              className={`w-36 h-36 sm:w-48 sm:h-48 object-cover shadow-2xl shrink-0 transition-transform duration-500 hover:scale-[1.02] ${
-                meta.layout === 'poster' ? 'rounded-none' : 'rounded-3xl'
-              }`}
-            />
-          ) : (
-            <div className="w-36 h-36 sm:w-48 sm:h-48 rounded-3xl theme-surface flex items-center justify-center shrink-0">
-              <Disc3 className="w-16 h-16 opacity-40" />
+        {currentCollection.isArtistPrimaryPlaylist ? (
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={handlePlayAllSelected}
+              disabled={!selectedTracks.length}
+              title="Reproducir canciones populares"
+              className="w-14 h-14 rounded-full flex items-center justify-center shadow-xl hover:scale-105 transition shrink-0 theme-btn-primary"
+            >
+              <Play className="w-6 h-6 fill-current ml-0.5" />
+            </button>
+            <div>
+              <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight">Populares</h3>
+              <p className="text-xs opacity-70 mt-0.5">
+                {selectedTracks.length} de {tracks.length} canciones seleccionadas •{' '}
+                {matchedSelectedTracks.length} con URL de YouTube lista
+              </p>
             </div>
-          )}
-
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className="text-[11px] font-mono font-bold uppercase px-3 py-1 rounded-full theme-elevated"
-                style={{ color: 'var(--accent-primary)' }}
-              >
-                {currentCollection.sourceType}
-              </span>
-              {currentCollection.year && (
-                <span className="text-xs font-mono opacity-75">• {currentCollection.year}</span>
-              )}
-            </div>
-            <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
-              {currentCollection.title}
-            </h2>
-            {currentCollection.artist && currentCollection.artist !== currentCollection.title && (
-              <p className="text-base sm:text-lg font-semibold opacity-85">{currentCollection.artist}</p>
-            )}
-            <p className="text-xs opacity-65 pt-1">
-              {selectedTracks.length} de {tracks.length} canciones seleccionadas •{' '}
-              {matchedSelectedTracks.length} con URL de YouTube lista
-            </p>
           </div>
-        </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row sm:items-end gap-6">
+            {currentCollection.cover ? (
+              <img
+                src={currentCollection.cover}
+                alt={currentCollection.title}
+                className={`w-36 h-36 sm:w-48 sm:h-48 object-cover shadow-2xl shrink-0 transition-transform duration-500 hover:scale-[1.02] ${
+                  meta.layout === 'poster' ? 'rounded-none' : 'rounded-3xl'
+                }`}
+              />
+            ) : (
+              <div className="w-36 h-36 sm:w-48 sm:h-48 rounded-3xl theme-surface flex items-center justify-center shrink-0">
+                <Disc3 className="w-16 h-16 opacity-40" />
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className="text-[11px] font-mono font-bold uppercase px-3 py-1 rounded-full theme-elevated"
+                  style={{ color: 'var(--accent-primary)' }}
+                >
+                  {currentCollection.sourceType}
+                </span>
+                {currentCollection.year && (
+                  <span className="text-xs font-mono opacity-75">• {currentCollection.year}</span>
+                )}
+              </div>
+              <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight">
+                {currentCollection.title}
+              </h2>
+              {currentCollection.artist && currentCollection.artist !== currentCollection.title && (
+                <p className="text-base sm:text-lg font-semibold opacity-85">{currentCollection.artist}</p>
+              )}
+              <p className="text-xs opacity-65 pt-1">
+                {selectedTracks.length} de {tracks.length} canciones seleccionadas •{' '}
+                {matchedSelectedTracks.length} con URL de YouTube lista
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* PRIMARY ACTIONS: Play All, Smart Match, Mis Listas & Bandeja JD */}
         <div className="flex flex-wrap items-center gap-2.5">
@@ -669,12 +690,27 @@ export default function TrackList() {
                   #{String(trk.trackNumber || idx + 1).padStart(2, '0')}
                 </span>
 
-                {(trk.cover || currentCollection.cover) && (
+                {trk.cover ? (
                   <img
-                    src={trk.cover || currentCollection.cover}
+                    src={trk.cover}
+                    alt={trk.title}
+                    loading="lazy"
+                    className="w-11 h-11 rounded-lg object-cover shrink-0 hidden sm:block shadow"
+                  />
+                ) : trk.needsCoverHydration ? (
+                  <div className="w-11 h-11 rounded-lg skeleton-shimmer shrink-0 hidden sm:block" />
+                ) : currentCollection.cover &&
+                  !currentCollection.isArtistPrimaryPlaylist &&
+                  !String(currentCollection.sourceType).includes('Playlist') ? (
+                  <img
+                    src={currentCollection.cover}
                     alt={trk.title}
                     className="w-11 h-11 rounded-lg object-cover shrink-0 hidden sm:block shadow"
                   />
+                ) : (
+                  <div className="w-11 h-11 rounded-lg theme-surface items-center justify-center shrink-0 hidden sm:flex">
+                    <Disc3 className="w-5 h-5 opacity-45" />
+                  </div>
                 )}
 
                 <div className="min-w-0 flex-1">

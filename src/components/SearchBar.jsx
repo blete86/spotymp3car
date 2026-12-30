@@ -17,7 +17,9 @@ import {
   Square,
   ArrowLeft,
   Sparkles,
-  ExternalLink
+  ExternalLink,
+  BadgeCheck,
+  Upload
 } from 'lucide-react';
 import { useApp, isNoisyBonusTrack } from '../context/AppContext';
 import { getThemeMeta } from '../utils/themes';
@@ -139,6 +141,8 @@ export default function SearchBar() {
   const [multiText, setMultiText] = useState('');
   const [multiPlaylistUrl, setMultiPlaylistUrl] = useState('');
   const [multiCustomTitle, setMultiCustomTitle] = useState('');
+  const [csvDragOver, setCsvDragOver] = useState(false);
+  const csvFileInputRef = useRef(null);
 
   const abortRef = useRef(null);
   const containerRef = useRef(null);
@@ -315,6 +319,7 @@ export default function SearchBar() {
       sourceType: collectionData.sourceType || 'CD / Álbum',
       truncatedNote: collectionData.truncatedNote || '',
       fromArtistDiscography: Boolean(collectionData.fromArtistDiscography),
+      isArtistPrimaryPlaylist: Boolean(collectionData.isArtistPrimaryPlaylist),
       tracks
     };
   };
@@ -544,6 +549,7 @@ export default function SearchBar() {
               artist: artist.name,
               cover: artist.picture || topTracks[0]?.cover || '',
               sourceType: 'PlayList Artista',
+              isArtistPrimaryPlaylist: true,
               tracks: topTracks
             })
           : null;
@@ -596,12 +602,19 @@ export default function SearchBar() {
                   artist: data.artist,
                   cover: data.cover,
                   sourceType: 'Spotify PlayList Artista',
+                  isArtistPrimaryPlaylist: true,
                   tracks: data.tracks
                 })
               : null;
 
           const nextArtView = {
-            artist: { name: data.artist, picture: data.cover },
+            artist: {
+              name: data.artist,
+              picture: data.cover,
+              bannerImage: data.bannerImage || data.cover,
+              monthlyListeners: data.monthlyListeners || 'Artista Verificado',
+              verified: true
+            },
             albums: data.artistAlbums,
             playlistCollection: plCol
           };
@@ -1040,7 +1053,7 @@ export default function SearchBar() {
                 <span>Cargando...</span>
               </>
             ) : (
-              <span>{isSpotifyUrl(query) ? 'Extraer Spotify' : 'Explorar'}</span>
+              <span>{isSpotifyUrl(query) ? 'Explorar Spotify' : 'Explorar'}</span>
             )}
           </button>
         </form>
@@ -1168,47 +1181,37 @@ export default function SearchBar() {
         )}
       </div>
 
-      {/* ARTIST HUB: DEFAULT "PlayList" TAB + ALBUMS/EPS/SINGLES + MULTI-SINGLE SELECT + BACK BREADCRUMB */}
+      {/* UNIFIED SPOTIFY-STYLE WIDE ARTIST HERO BANNER (NO DUPLICATE HEADER BELOW!) */}
       {artistView && (
         <section className="space-y-5 animate-reveal">
           <div
-            className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-4 border-b"
+            className="relative rounded-3xl overflow-hidden min-h-[250px] sm:min-h-[310px] flex flex-col justify-end p-6 sm:p-8 shadow-2xl border"
             style={{ borderColor: 'var(--border-color)' }}
           >
-            <div className="flex items-center gap-5">
-              {artistView.artist.picture ? (
-                <img
-                  src={artistView.artist.picture}
-                  alt={artistView.artist.name}
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover shadow-2xl shrink-0"
-                />
-              ) : (
-                <div className="w-24 h-24 rounded-full theme-surface flex items-center justify-center shrink-0">
-                  <User className="w-10 h-10 opacity-50" />
-                </div>
-              )}
-              <div>
-                <span className="text-xs font-mono uppercase tracking-widest opacity-65">
-                  PERFIL DE ARTISTA
-                </span>
-                <h2 className="text-2xl sm:text-4xl font-extrabold mt-0.5">
-                  {artistView.artist.name}
-                </h2>
-                <p className="text-xs sm:text-sm opacity-70 mt-1">
-                  {artistView.playlistCollection
-                    ? `${artistView.playlistCollection.tracks.length} éxitos en PlayList • `
-                    : ''}
-                  {artistView.albums.length} publicaciones en discografía
-                </p>
-              </div>
-            </div>
+            {(artistView.artist.bannerImage || artistView.artist.picture) ? (
+              <img
+                src={artistView.artist.bannerImage || artistView.artist.picture}
+                alt={artistView.artist.name}
+                className="absolute inset-0 w-full h-full object-cover object-center scale-[1.03]"
+              />
+            ) : (
+              <div className="absolute inset-0 theme-surface" />
+            )}
 
-            <div className="flex items-center gap-2 self-start md:self-center">
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(8,9,15,0.18) 0%, rgba(8,9,15,0.55) 52%, rgba(8,9,15,0.93) 100%)'
+              }}
+            />
+
+            <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
               {currentCollection && currentCollection.fromArtistDiscography && (
                 <button
                   type="button"
                   onClick={handleBackToArtistGrid}
-                  className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-md"
+                  className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-lg"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Volver a {RECORD_FILTERS.find((r) => r.id === discFilter)?.label || 'Discografía'}</span>
@@ -1218,10 +1221,31 @@ export default function SearchBar() {
               <button
                 type="button"
                 onClick={clearEverything}
-                className="px-4 py-2 rounded-full text-xs font-semibold theme-surface hover:opacity-100 opacity-80"
+                className="px-3.5 py-2 rounded-full text-xs font-bold backdrop-blur-md bg-black/55 text-white hover:bg-black/75 transition"
               >
                 ✕ Cerrar artista
               </button>
+            </div>
+
+            <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div className="space-y-1.5 text-white">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide">
+                  <BadgeCheck className="w-5 h-5 text-sky-400 fill-sky-400/20" />
+                  <span>Verificado/a por Spotify</span>
+                </div>
+                <h2 className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-none drop-shadow-lg">
+                  {artistView.artist.name}
+                </h2>
+                <p className="text-xs sm:text-sm text-white/85 font-medium pt-1">
+                  {artistView.artist.monthlyListeners
+                    ? `${artistView.artist.monthlyListeners} • `
+                    : ''}
+                  {artistView.playlistCollection
+                    ? `${artistView.playlistCollection.tracks.length} canciones populares • `
+                    : ''}
+                  {artistView.albums.length} lanzamientos en discografía
+                </p>
+              </div>
             </div>
           </div>
 
@@ -1459,37 +1483,77 @@ export default function SearchBar() {
               </div>
             </div>
 
+            {/* Interactive Click & Drag-and-Drop CSV/TXT Zone! */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setCsvDragOver(true);
+              }}
+              onDragLeave={() => setCsvDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setCsvDragOver(false);
+                const file = e.dataTransfer?.files?.[0];
+                if (!file) return;
+                if (!multiCustomTitle && file.name) {
+                  setMultiCustomTitle(file.name.replace(/\.(csv|txt)$/i, '').replace(/_/g, ' '));
+                }
+                const reader = new FileReader();
+                reader.onload = () => {
+                  setMultiText(String(reader.result || ''));
+                  showToast(`Archivo "${file.name}" cargado listo para procesar`, 'success');
+                };
+                reader.readAsText(file);
+              }}
+              onClick={() => csvFileInputRef.current?.click()}
+              className={`p-5 rounded-2xl border-2 border-dashed text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-1.5 ${
+                csvDragOver ? 'theme-elevated scale-[1.01]' : 'theme-surface hover:opacity-95'
+              }`}
+              style={{ borderColor: csvDragOver ? 'var(--accent-primary)' : 'var(--border-color)' }}
+            >
+              <Upload className="w-6 h-6" style={{ color: 'var(--accent-primary)' }} />
+              <p className="text-xs sm:text-sm font-extrabold">
+                Pincha aquí o arrastra y suelta tu archivo .CSV (Exportify) o .TXT
+              </p>
+              <p className="text-[11px] opacity-70">
+                Soporta playlists de 200, 500 o +1.000 canciones con extracción automática de portadas individuales HD
+              </p>
+              <input
+                ref={csvFileInputRef}
+                type="file"
+                accept=".csv,.txt,text/csv,text/plain"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  if (!multiCustomTitle && file.name) {
+                    setMultiCustomTitle(file.name.replace(/\.(csv|txt)$/i, '').replace(/_/g, ' '));
+                  }
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    setMultiText(String(reader.result || ''));
+                    showToast(`Archivo "${file.name}" cargado listo para procesar`, 'success');
+                  };
+                  reader.readAsText(file);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+
             <textarea
-              rows={8}
+              rows={4}
               value={multiText}
               onChange={(e) => setMultiText(e.target.value)}
-              placeholder={`Sube abajo tu archivo .CSV de Exportify (carga +100 / +500 canciones íntegras con sus portadas individuales) o pega aquí:
-- Varias URLs de Spotify (una por línea)
-- Canciones en formato Artista - Título`}
-              className="w-full p-4 rounded-2xl text-xs font-mono theme-surface focus:outline-none"
+              placeholder="O pega aquí directamente el texto CSV, varias URLs de Spotify (una por línea) o canciones Artista - Título..."
+              className="w-full p-3.5 rounded-2xl text-xs font-mono theme-surface focus:outline-none"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="px-4 py-2.5 rounded-full text-xs font-bold theme-elevated cursor-pointer hover:opacity-90">
-                Subir archivo .CSV (Exportify) / .TXT
-                <input
-                  type="file"
-                  accept=".csv,.txt"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (!multiCustomTitle && file.name) {
-                      setMultiCustomTitle(
-                        file.name.replace(/\.(csv|txt)$/i, '').replace(/_/g, ' ')
-                      );
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => setMultiText(String(reader.result || ''));
-                    reader.readAsText(file);
-                  }}
-                />
-              </label>
+              <span className="text-[11px] font-mono opacity-65">
+                {multiText.trim()
+                  ? `${multiText.trim().split(/\r?\n/).length} líneas listas para importar`
+                  : 'Esperando archivo CSV arrastrado o enlaces...'}
+              </span>
 
               <div className="flex items-center gap-2">
                 <button

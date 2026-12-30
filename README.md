@@ -9,18 +9,24 @@ Aplicación web progresiva (**PWA**) 100 % alojada en **GitHub Pages**, respalda
 ### A. Publicar o actualizar Frontend en GitHub Pages
 1. En tu repositorio de GitHub verifica en **Settings → Pages → Source** que esté seleccionado **GitHub Actions**.
 2. Abre **github.dev** pulsando `.` en tu repositorio.
-3. Descomprime `sonarsync_project_v1.8.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
+3. Descomprime `sonarsync_project_v1.9.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
 4. Haz **Commit & Push**. En ~45 segundos GitHub Actions publicará la nueva versión.
 
 ### B. Actualizar Backend en Cloudflare Worker
 1. Entra en `dash.cloudflare.com` → **Workers & Pages** → tu Worker → **Edit code**.
-2. Reemplaza el código completo por el contenido de `worker/worker.js` (v1.8) y pulsa **Deploy**.
+2. Reemplaza el código completo por el contenido de `worker/worker.js` (v1.9) y pulsa **Deploy**.
 
 ---
 
 ## Historial Autoincremental de Revisiones (Changelog Acumulativo)
 
-* **v1.8 (Actual) — 10 Fondos Fotográficos Realistas Full-HD, Barra de Avance + Stop, Degradados Personalizables, Carátulas HD por Canción, IndexedDB Persistente y Navegación Atrás:**
+* **v1.9 (Actual) — Fondos Independientes por Tema + Subida Drag & Drop, Sidebar Translúcida Editable, Cabecera de Artista Estilo Spotify sin Duplicados, Carátulas Reales Multi-Motor y Auto-Sync:**
+  - **Fondo Independiente por Tema + Subida de Imágenes Arrastrando:** Cada uno de los 6 temas guarda ahora su propio fondo de pantalla de manera independiente (`themeWallpapersMap`). Añadida zona *Drag & Drop* (tanto en el desplegable rápido como en *Ajustes*) para arrastrar y subir imágenes propias que se optimizan a WebP Full-HD y se persisten en IndexedDB.
+  - **Menú Lateral de `Melodies Stream` con Fondo Ultra-Difuminado Editable e Iconos Coloreados:** La columna izquierda deja ver el fondo aplicado con desenfoque cristalino intenso (`blur(38px)`), incluye control deslizante para editar su opacidad (`15%–96%`) o conmutador para dejarlo sólido sin fondo, y colorea con el acento del tema todos los iconos de navegación (*Descubrir, Mis Listas, Bandejas JD, CarAudio USB, Historial y Ajustes*).
+  - **Cabecera Panorámica de Artista Estilo Spotify (Cero Información Duplicada):** Al explorar una URL de artista de Spotify se muestra un único banner panorámico con insignia *Verificado/a por Spotify*, nombre gigante y oyentes mensuales sobre la imagen del artista, seguido directamente de las pestañas y el encabezado limpio *Populares* sin repetir foto ni título debajo.
+  - **Motor Triple de Carátulas Individuales por Canción (Fin de Imágenes Repetidas):** Actualizado `worker/worker.js` con cabeceras de navegador real y triple cascada (`Spotify Track oEmbed 640px` → `Deezer 500px` → `iTunes 600px`) más limpieza de sufijos `(feat. / Remix)`, evitando que las pistas de una playlist o artista caigan en la misma foto repetida.
+  - **Barra de Oscurecimiento Corregida (`0%–92%`) con Transición Elástica, CSV Drag & Drop, Botón `Explorar Spotify` y Sincronización Automática + Botón `Sync`:** Corregido el cálculo de relleno visual del deslizador con expansión magnética al arrastrar; añadida zona para pinchar y arrastrar archivos `.CSV` en `+100 CSV / Varias URLs`; renombrado el botón principal a **Explorar Spotify** al detectar enlaces de Spotify; e incorporado botón rápido **`Sync`** en cabecera/barra lateral junto con auto-sincronización automática en segundo plano hacia IndexedDB y Cloudflare KV (`/api/backup`).
+* **v1.8 — 10 Fondos Fotográficos Realistas Full-HD, Barra de Avance + Stop, Degradados Personalizables, Carátulas HD por Canción, IndexedDB Persistente y Navegación Atrás:**
   - **10 Fondos Fotográficos Realistas Full-HD (`1920x1080` WebP) + Capa Fija Universal:** Sustituidos los fondos sintéticos anteriores por 10 fotografías realistas de alta definición (consolas analógicas, concierto nocturno, productor en estudio DAW, controladora DJ RGB, doble plato Technics con humo, mezclador neón púrpura, sintetizador modular, escenario indie, tocadiscos audiófilo y válvulas incandescentes) renderizadas sobre una capa fija `WallpaperBackdrop` compatible con los 6 temas y con control deslizante de velo ahumado.
   - **Cuadro de Mandos Inteligente (Solo en reproducción + Barra de Avance + Botón `Stop`):** Oculto cuando no hay audio activo; al reproducir incorpora barra deslizante de progreso interactiva (`seekTo` con tiempos `mm:ss`) y botón **`Stop` (`■`)** que detiene el audio y cierra el panel.
   - **Icono Dinámico + Estudio de Colores y Degradados por Tema:** El icono SVG de la app y el favicon del navegador cambian de color/degradado automáticamente según cada tema. Añadido selector de colores sólidos y **degradados duales** (ej. Rosa + Azul Cian en *Melodies*) conservando el color actual como predeterminado, y coloreados en rosa/acento los títulos laterales *Mis Listas* y *Bandejas JD* en *Melodies Stream*.

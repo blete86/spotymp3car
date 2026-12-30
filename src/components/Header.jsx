@@ -1,4 +1,3 @@
-import AppLogo from './AppLogo';
 import React from 'react';
 import {
   Disc3,
@@ -9,11 +8,14 @@ import {
   Settings,
   Lock,
   Radio,
-  Cpu
+  Cpu,
+  RefreshCw,
+  CheckCircle2
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getThemeMeta } from '../utils/themes';
 import ThemeDropdown from './ThemeDropdown';
+import AppLogo from './AppLogo';
 
 export default function Header({ activeTab, onNavigate }) {
   const {
@@ -25,6 +27,9 @@ export default function Header({ activeTab, onNavigate }) {
     totalConfiguredKeys,
     totalAllCratesTracks,
     totalAllMyListsTracks,
+    syncStatus,
+    lastSyncedAt,
+    syncNow,
     history,
     lockApp
   } = useApp();
@@ -43,6 +48,10 @@ export default function Header({ activeTab, onNavigate }) {
     { id: 'history', label: 'Historial', Icon: History, badge: pendingHistory },
     { id: 'settings', label: 'Ajustes', Icon: Settings, badge: 0 }
   ];
+
+  const syncTimeLabel = lastSyncedAt
+    ? lastSyncedAt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+    : 'Auto';
 
   return (
     <header
@@ -85,10 +94,10 @@ export default function Header({ activeTab, onNavigate }) {
           <AppLogo className="w-9 h-9" />
           <div className="flex items-center gap-2">
             <span className={`font-extrabold tracking-tight ${isPoster ? 'text-2xl font-heading uppercase' : 'text-lg'}`}>
-              Sonar<span style={{ color: 'var(--accent-primary)' }}>Sync</span>
+              Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full theme-surface opacity-75">
-              v1.8
+              v1.9
             </span>
           </div>
         </div>
@@ -105,10 +114,10 @@ export default function Header({ activeTab, onNavigate }) {
                   isPoster
                     ? active
                       ? 'border-b-2 pb-2'
-                      : 'opacity-65 hover:opacity-100 pb-2'
+                      : 'opacity-75 hover:opacity-100 pb-2'
                     : active
                     ? 'theme-btn-primary animate-elastic'
-                    : 'rounded-full opacity-75 hover:opacity-100'
+                    : 'rounded-full opacity-80 hover:opacity-100'
                 }`}
                 style={
                   isPoster && active
@@ -116,7 +125,10 @@ export default function Header({ activeTab, onNavigate }) {
                     : undefined
                 }
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <Icon
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={!active ? { color: 'var(--accent-primary)' } : undefined}
+                />
                 <span>{label}</span>
                 {badge > 0 && (
                   <span className="px-1.5 py-0.2 text-[10px] font-mono rounded-full bg-black/25">
@@ -128,8 +140,23 @@ export default function Header({ activeTab, onNavigate }) {
           })}
         </nav>
 
-        {/* Telemetry + Theme/Wallpaper Dropdown */}
+        {/* Quick Sync + Telemetry + Theme/Wallpaper Dropdown */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => syncNow({ silent: false })}
+            disabled={syncStatus === 'syncing'}
+            title={`Sincronización automática activa (Última: ${syncTimeLabel}). Clic para sincronizar ahora.`}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-bold theme-surface hover:scale-105 transition"
+          >
+            {syncStatus === 'syncing' ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+            ) : (
+              <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+            )}
+            <span className="hidden sm:inline">Sync</span>
+          </button>
+
           <button
             onClick={refreshJDStatus}
             title="Estado local de JDownloader (127.0.0.1:9666)"

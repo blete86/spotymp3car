@@ -3,6 +3,7 @@ import { checkJDownloaderLocal, triggerDownload } from '../utils/jdownloader';
 import {
   LEGACY_REMOVED_THEMES,
   COLOR_PRESETS,
+  WALLPAPERS,
   getThemeMeta
 } from '../utils/themes';
 import {
@@ -19,13 +20,15 @@ const AppContext = createContext(null);
 const STORAGE_KEYS = {
   CONFIG: 'sonarsync_config_v1',
   CRATE: 'sonarsync_crate_v2',
-  LEGACY_CRATE: 'sonarsync_crate_v1',
   PLAYLISTS: 'sonarsync_mylists_v1',
   HISTORY: 'sonarsync_history_v1',
   THEME: 'sonarsync_theme_v3',
   MODE: 'sonarsync_mode_v3',
-  WALLPAPER: 'sonarsync_wallpaper_v1',
-  WALLPAPER_OPACITY: 'sonarsync_wallpaper_dim_v1',
+  THEME_WALLPAPERS: 'sonarsync_theme_wallpapers_v2',
+  LEGACY_WALLPAPER: 'sonarsync_wallpaper_v1',
+  CUSTOM_WALLPAPERS: 'sonarsync_custom_wallpapers_idb_v1',
+  WALLPAPER_OPACITY: 'sonarsync_wallpaper_dim_v2',
+  SIDEBAR_GLASS: 'sonarsync_sidebar_glass_v1',
   THEME_COLORS: 'sonarsync_theme_colors_v1',
   QUOTA: 'sonarsync_quota_v3'
 };
@@ -54,9 +57,6 @@ export function isNoisyBonusTrack(title = '') {
   return pattern.test(title);
 }
 
-/**
- * Updates browser <link rel="icon"> dynamically with the active theme's primary & secondary colors
- */
 function updateDynamicFavicon(primaryHex, secondaryHex, bgHex) {
   try {
     const p = primaryHex || '#FF1E8A';
@@ -100,13 +100,59 @@ export function AppProvider({ children }) {
   });
 
   const [mode, setMode] = useState(() => localStorage.getItem(STORAGE_KEYS.MODE) || 'dark');
-  const [wallpaper, setWallpaper] = useState(() => localStorage.getItem(STORAGE_KEYS.WALLPAPER) || 'default');
-  const [wallpaperDim, setWallpaperDim] = useState(() => {
-    const v = Number(localStorage.getItem(STORAGE_KEYS.WALLPAPER_OPACITY));
-    return !isNaN(v) && v >= 20 && v <= 90 ? v : 62;
+
+  // Per-theme independent wallpaper map: { [themeId]: wallpaperId }
+  const [themeWallpapersMap, setThemeWallpapersMap] = useState(() => {
+    try {
+      const savedMap = JSON.parse(localStorage.getItem(STORAGE_KEYS.THEME_WALLPAPERS));
+      if (savedMap && typeof savedMap === 'object') return savedMap;
+      const legacySingle = localStorage.getItem(STORAGE_KEYS.LEGACY_WALLPAPER);
+      if (legacySingle && legacySingle !== 'default') {
+        return { [theme]: legacySingle };
+      }
+    } catch {}
+    return {};
   });
 
-  // Per-theme custom color / gradient map: { [themeId]: { presetId, customPrimary, customSecondary, useGradient } }
+  // Custom user-uploaded wallpapers (stored in IndexedDB so large images never hit 5MB localStorage quota!)
+  const [customWallpapers, setCustomWallpapers] = useState([]);
+
+  // Active wallpaper for current theme
+  const wallpaper = themeWallpapersMap[theme] || 'default';
+  const setWallpaper = useCallback(
+    (wallId) => {
+      setThemeWallpapersMap((prev) => ({
+        ...prev,
+        [theme]: wallId
+      }));
+    },
+    [theme]
+  );
+
+  // Full 0..90% dimming range for smoky photo overlay
+  const [wallpaperDim, setWallpaperDim] = useState(() => {
+    const raw = localStorage.getItem(STORAGE_KEYS.WALLPAPER_OPACITY);
+    if (raw !== null) {
+      const v = Number(raw);
+      if (!isNaN(v) && v >= 0 && v <= 95) return v;
+    }
+    return 52;
+  });
+
+  // Melodies Left Sidebar Frosted Wallpaper Visibility & Adjustable Opacity!
+  const [sidebarGlass, setSidebarGlass] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEYS.SIDEBAR_GLASS));
+      if (saved && typeof saved === 'object') {
+        return {
+          showWallpaper: saved.showWallpaper !== false,
+          opacity: typeof saved.opacity === 'number' ? saved.opacity : 74
+        };
+      }
+    } catch {}
+    return { showWallpaper: true, opacity: 74 }; // true = heavily blurred wallpaper visible behind sidebar; false = solid opaque default
+  });
+
   const [themeColorsMap, setThemeColorsMap] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(STORAGE_KEYS.THEME_COLORS)) || {};
@@ -142,6 +188,85 @@ export function AppProvider({ children }) {
       return next;
     });
   }, [theme]);
+
+  const allWallpapers = [...WALLPAPERS, ...customWallpapers];
+  const resolveWallpaperObj = useCallback(
+    (wallId) => allWallpapers.find((w) => w.id === wallId) || WALLPAPERS[0],
+    [allWallpapers]
+  );
+
+  // Add custom dragged/uploaded image compressed cleanly via canvas to WebP dataURL
+  const addCustomWallpaperFromFile = useCallback(
+    async (file) => {
+      if (!file || !file.type.startsWith('image/')) {
+        throw new Error('Selecciona un archivo de imagen válido (JPG, PNG, WebP).');
+      }
+      const dataUrl = await new Promise((resolve, reject) => {
+        const img = new Image();
+        const objUrl = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(objUrl);
+          const maxW = 1920;
+          const maxH = 1080;
+          let w = img.width;
+          let h = img.height;
+          const ratio = Math.min(maxW / w, maxH / h, 1);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/webp', 0.84));
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          reject(new Error('No se pudo leer la imagen subida.'));
+        };
+        img.src = objUrl;
+      });
+
+      const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 28) || 'Fondo Propio';
+      const newEntry = {
+        id: `custom-wall-${Date.now()}`,
+        name: `★ ${cleanName}`,
+        subtitle: 'Imagen propia subida para tus temas',
+        url: dataUrl,
+        isCustom: true
+      };
+
+      setCustomWallpapers((prev) => {
+        const updated = [newEntry, ...prev];
+        idbSet(STORAGE_KEYS.CUSTOM_WALLPAPERS, updated);
+        return updated;
+      });
+
+      // Automatically apply to the currently active theme!
+      setThemeWallpapersMap((prev) => ({
+        ...prev,
+        [theme]: newEntry.id
+      }));
+
+      return newEntry;
+    },
+    [theme]
+  );
+
+  const removeCustomWallpaper = useCallback((wallId) => {
+    setCustomWallpapers((prev) => {
+      const updated = prev.filter((w) => w.id !== wallId);
+      idbSet(STORAGE_KEYS.CUSTOM_WALLPAPERS, updated);
+      return updated;
+    });
+    setThemeWallpapersMap((prev) => {
+      const next = { ...prev };
+      for (const k of Object.keys(next)) {
+        if (next[k] === wallId) next[k] = 'default';
+      }
+      return next;
+    });
+  }, []);
 
   const [config, setConfig] = useState(() => {
     try {
@@ -185,14 +310,14 @@ export function AppProvider({ children }) {
     };
   });
 
-  // Workspace states + discFilter lifted so Browser Back/Forward restores exact sub-view!
+  // Workspace states
   const [currentCollection, setCurrentCollection] = useState(null);
   const [artistView, setArtistView] = useState(null);
   const [discFilter, setDiscFilter] = useState('playlist');
   const [loadingCollection, setLoadingCollection] = useState(false);
   const [workspaceResetTick, setWorkspaceResetTick] = useState(0);
 
-  // Browser History Stack Synchronization (Mouse Back/Forward & Mobile Swipe Back!)
+  // Browser History Stack
   const isPoppingHistoryRef = useRef(false);
   const navSnapshotRef = useRef(null);
 
@@ -226,7 +351,6 @@ export function AppProvider({ children }) {
     } catch {}
   }, []);
 
-  // Initialize base history entry and listen to popstate (Mouse Back / Mobile Back)
   useEffect(() => {
     try {
       if (!window.history.state?.sonarCheckpoint) {
@@ -292,7 +416,6 @@ export function AppProvider({ children }) {
     [pushNavCheckpoint, resetWorkspace]
   );
 
-  // Global Confirmation Dialog
   const [confirmState, setConfirmState] = useState(null);
   const askConfirm = useCallback(
     ({ title, message, confirmLabel = 'Confirmar', danger = true, onConfirm }) => {
@@ -344,7 +467,7 @@ export function AppProvider({ children }) {
 
   const [pendingListPayload, setPendingListPayload] = useState(null);
 
-  // Playback Control Deck (ONLY VISIBLE WHEN PLAYBACK IS IN COURSE, WITH STOP BUTTON!)
+  // Playback Control Deck
   const [playerQueue, setPlayerQueue] = useState([]);
   const [playerIndex, setPlayerIndex] = useState(-1);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -359,7 +482,9 @@ export function AppProvider({ children }) {
     }
   });
 
-  // IndexedDB Persistence Telemetry
+  // Sync & Storage Telemetry
+  const [syncStatus, setSyncStatus] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'error'
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [storageInfo, setStorageInfo] = useState({
     persisted: false,
     usageBytes: 0,
@@ -382,16 +507,17 @@ export function AppProvider({ children }) {
       checkPersistenceStatus(),
       estimateStorageUsage()
     ]);
-    setStorageInfo({
-      persisted,
-      ...est
-    });
+    setStorageInfo({ persisted, ...est });
   }, []);
 
-  // Hydrate from IndexedDB if localStorage was wiped by browser
+  // Hydrate custom wallpapers & IndexedDB fallback on startup
   useEffect(() => {
     (async () => {
       try {
+        const savedCustomWalls = await idbGet(STORAGE_KEYS.CUSTOM_WALLPAPERS);
+        if (Array.isArray(savedCustomWalls) && savedCustomWalls.length) {
+          setCustomWallpapers(savedCustomWalls);
+        }
         if (!localStorage.getItem(STORAGE_KEYS.CONFIG)) {
           const idbCfg = await idbGet(STORAGE_KEYS.CONFIG);
           if (idbCfg) setConfig((prev) => ({ ...prev, ...idbCfg }));
@@ -413,7 +539,7 @@ export function AppProvider({ children }) {
     })();
   }, [refreshStorageTelemetry]);
 
-  // Apply Theme, Mode, Dynamic Colors/Gradients & Live Brand Icon / Favicon!
+  // Apply Theme, Mode, Dynamic Colors & Favicon
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', theme);
@@ -428,7 +554,6 @@ export function AppProvider({ children }) {
     const meta = getThemeMeta(theme);
     const customEntry = themeColorsMap[theme];
 
-    // Clear previous inline overrides first so theme defaults compute cleanly
     root.style.removeProperty('--accent-primary');
     root.style.removeProperty('--accent-secondary');
     root.style.removeProperty('--accent-on-primary');
@@ -475,19 +600,22 @@ export function AppProvider({ children }) {
     updateDynamicFavicon(resolvedP, resolvedS, bgHex);
   }, [theme, mode, themeColorsMap]);
 
-  // Apply Dedicated Wallpaper state
+  // Apply Per-Theme Wallpaper & Sidebar Glass
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.WALLPAPER, wallpaper);
+    localStorage.setItem(STORAGE_KEYS.THEME_WALLPAPERS, JSON.stringify(themeWallpapersMap));
     localStorage.setItem(STORAGE_KEYS.WALLPAPER_OPACITY, String(wallpaperDim));
-    idbSet(STORAGE_KEYS.WALLPAPER, wallpaper);
-    if (wallpaper && wallpaper !== 'default') {
+    localStorage.setItem(STORAGE_KEYS.SIDEBAR_GLASS, JSON.stringify(sidebarGlass));
+    idbSet(STORAGE_KEYS.THEME_WALLPAPERS, themeWallpapersMap);
+    idbSet(STORAGE_KEYS.SIDEBAR_GLASS, sidebarGlass);
+
+    const activeWall = resolveWallpaperObj(wallpaper);
+    if (activeWall && activeWall.url) {
       document.body.classList.add('has-custom-wallpaper');
     } else {
       document.body.classList.remove('has-custom-wallpaper');
     }
-  }, [wallpaper, wallpaperDim]);
+  }, [themeWallpapersMap, wallpaper, wallpaperDim, sidebarGlass, resolveWallpaperObj]);
 
-  // Sync states to both localStorage and IndexedDB
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(config));
     idbSet(STORAGE_KEYS.CONFIG, config);
@@ -573,6 +701,8 @@ export function AppProvider({ children }) {
         kvBound: Boolean(data.kvBound)
       });
       setIsUnlocked(true);
+      setLastSyncedAt(new Date());
+      setSyncStatus('synced');
       return { ok: true };
     } catch (err) {
       return { ok: false, error: `No se pudo conectar con el Worker (${err.message}). Revisa la URL.` };
@@ -588,6 +718,134 @@ export function AppProvider({ children }) {
       setAuthChecking(false);
     })();
   }, []); // eslint-disable-line
+
+  // =========================================================================
+  // AUTO-SYNC & 1-CLICK MANUAL SYNC (IndexedDB + Worker Ping + Cloud KV Backup)
+  // =========================================================================
+  const syncNow = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!config.workerUrl || !config.accessKey) return false;
+      setSyncStatus('syncing');
+      try {
+        const cleanUrl = config.workerUrl.replace(/\/+$/, '');
+        // 1. Sync Worker keys & health
+        const pingRes = await fetch(`${cleanUrl}/api/ping`, {
+          method: 'GET',
+          headers: { 'X-Sonar-Key': config.accessKey }
+        });
+        const pingData = await pingRes.json().catch(() => ({}));
+        if (pingRes.ok && pingData.ok) {
+          setWorkerKeyInfo({
+            cfKeysCount: Number(pingData.cfKeysCount) || (pingData.ytApiConfigured ? 1 : 0),
+            cfKeyLabels: Array.isArray(pingData.cfKeyLabels) ? pingData.cfKeyLabels : [],
+            kvBound: Boolean(pingData.kvBound)
+          });
+        }
+
+        // 2. Mirror lightweight state to IndexedDB + Cloudflare KV (excluding heavy dataURL blobs from network)
+        const lightThemeWalls = {};
+        for (const [k, v] of Object.entries(themeWallpapersMap)) {
+          if (!String(v).startsWith('custom-wall-')) lightThemeWalls[k] = v;
+        }
+
+        const backupPayload = {
+          app: 'SonarSync',
+          version: '1.9',
+          theme,
+          mode,
+          themeWallpapersMap: lightThemeWalls,
+          wallpaperDim,
+          sidebarGlass,
+          themeColorsMap,
+          crateState,
+          myListsState,
+          history: history.slice(0, 80)
+        };
+
+        await Promise.all([
+          idbSet('sonarsync_full_snapshot_v19', backupPayload),
+          refreshJDStatus(),
+          fetch(`${cleanUrl}/api/backup`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Sonar-Key': config.accessKey
+            },
+            body: JSON.stringify(backupPayload)
+          }).catch(() => null)
+        ]);
+
+        setLastSyncedAt(new Date());
+        setSyncStatus('synced');
+        if (!silent) {
+          showToast(
+            pingData.kvBound
+              ? 'Sincronizado en IndexedDB y en tu nube Cloudflare KV'
+              : 'Sincronizado localmente y con tu Cloudflare Worker',
+            'success'
+          );
+        }
+        return true;
+      } catch (err) {
+        setSyncStatus('error');
+        if (!silent) showToast(`Error al sincronizar: ${err.message}`, 'error');
+        return false;
+      }
+    },
+    [
+      config.workerUrl,
+      config.accessKey,
+      theme,
+      mode,
+      themeWallpapersMap,
+      wallpaperDim,
+      sidebarGlass,
+      themeColorsMap,
+      crateState,
+      myListsState,
+      history,
+      refreshJDStatus,
+      showToast
+    ]
+  );
+
+  // Automatic debounced background sync whenever lists, crates, themes or settings change!
+  const initialMountSyncSkip = useRef(true);
+  useEffect(() => {
+    if (!isUnlocked) return;
+    if (initialMountSyncSkip.current) {
+      initialMountSyncSkip.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      syncNow({ silent: true });
+    }, 2400);
+    return () => clearTimeout(timer);
+  }, [
+    isUnlocked,
+    crateState,
+    myListsState,
+    theme,
+    mode,
+    themeWallpapersMap,
+    themeColorsMap,
+    sidebarGlass
+  ]); // eslint-disable-line
+
+  // Auto-sync when browser regains focus or network reconnects
+  useEffect(() => {
+    if (!isUnlocked) return;
+    const onOnline = () => syncNow({ silent: true });
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshJDStatus();
+    };
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isUnlocked, syncNow, refreshJDStatus]);
 
   const workerFetch = useCallback(
     async (endpoint, options = {}) => {
@@ -1010,7 +1268,7 @@ export function AppProvider({ children }) {
     }));
   }, []);
 
-  // Playback Controls (including complete STOP that closes the control deck!)
+  // Playback Controls
   const ensureTrackPlayable = useCallback(
     async (track) => {
       if (track.videoId) return track;
@@ -1092,7 +1350,7 @@ export function AppProvider({ children }) {
     setPlayerQueue([]);
   }, []);
 
-  // Persistent Storage & Backup JSON Export/Import Actions
+  // Storage & JSON Backup
   const enablePersistentStorage = useCallback(async () => {
     const res = await requestPersistentStorage();
     await refreshStorageTelemetry();
@@ -1109,21 +1367,22 @@ export function AppProvider({ children }) {
 
   const cleanTemporaryData = useCallback(async () => {
     await cleanUnnecessaryStorage();
-    // Remove old 'searched'-only entries while keeping 'pending' & 'sent'
     setHistory((prev) => prev.filter((h) => h.status !== 'searched'));
     await refreshStorageTelemetry();
-    showToast('Cachés temporales y búsquedas sueltas innecesarias limpiadas', 'success');
+    showToast('Cachés temporales y búsquedas sueltas limpiadas', 'success');
   }, [refreshStorageTelemetry, showToast]);
 
   const exportFullBackupJson = useCallback(() => {
     const payload = {
       app: 'SonarSync',
-      version: '1.8',
+      version: '1.9',
       exportedAt: new Date().toISOString(),
       theme,
       mode,
-      wallpaper,
+      themeWallpapersMap,
+      customWallpapers,
       wallpaperDim,
+      sidebarGlass,
       themeColorsMap,
       config,
       crateState,
@@ -1141,8 +1400,10 @@ export function AppProvider({ children }) {
   }, [
     theme,
     mode,
-    wallpaper,
+    themeWallpapersMap,
+    customWallpapers,
     wallpaperDim,
+    sidebarGlass,
     themeColorsMap,
     config,
     crateState,
@@ -1160,17 +1421,26 @@ export function AppProvider({ children }) {
       }
       if (parsed.theme) setThemeState(parsed.theme);
       if (parsed.mode) setMode(parsed.mode);
-      if (parsed.wallpaper) setWallpaper(parsed.wallpaper);
-      if (parsed.wallpaperDim) setWallpaperDim(Number(parsed.wallpaperDim) || 62);
+      if (parsed.themeWallpapersMap) {
+        setThemeWallpapersMap(parsed.themeWallpapersMap);
+      } else if (parsed.wallpaper) {
+        setThemeWallpapersMap((prev) => ({ ...prev, [parsed.theme || theme]: parsed.wallpaper }));
+      }
+      if (Array.isArray(parsed.customWallpapers)) {
+        setCustomWallpapers(parsed.customWallpapers);
+        await idbSet(STORAGE_KEYS.CUSTOM_WALLPAPERS, parsed.customWallpapers);
+      }
+      if (parsed.wallpaperDim !== undefined) setWallpaperDim(Number(parsed.wallpaperDim));
+      if (parsed.sidebarGlass) setSidebarGlass(parsed.sidebarGlass);
       if (parsed.themeColorsMap) setThemeColorsMap(parsed.themeColorsMap);
       if (parsed.config) setConfig((prev) => ({ ...prev, ...parsed.config }));
       if (parsed.crateState?.crates?.length) setCrateState(parsed.crateState);
       if (parsed.myListsState?.lists?.length) setMyListsState(parsed.myListsState);
       if (Array.isArray(parsed.history)) setHistory(parsed.history);
       await refreshStorageTelemetry();
-      showToast('Configuración, listas y bandejas importadas correctamente', 'success');
+      showToast('Configuración, fondos, listas y bandejas importadas', 'success');
     },
-    [refreshStorageTelemetry, showToast]
+    [refreshStorageTelemetry, showToast, theme]
   );
 
   const lockApp = useCallback(() => setIsUnlocked(false), []);
@@ -1212,8 +1482,16 @@ export function AppProvider({ children }) {
         setMode,
         wallpaper,
         setWallpaper,
+        themeWallpapersMap,
+        allWallpapers,
+        customWallpapers,
+        resolveWallpaperObj,
+        addCustomWallpaperFromFile,
+        removeCustomWallpaper,
         wallpaperDim,
         setWallpaperDim,
+        sidebarGlass,
+        setSidebarGlass,
         themeColorsMap,
         updateCurrentThemeColors,
         resetCurrentThemeColors,
@@ -1231,6 +1509,9 @@ export function AppProvider({ children }) {
         estimatedDailyQuota,
         workerFetch,
         propagateResolvedUrl,
+        syncStatus,
+        lastSyncedAt,
+        syncNow,
         currentCollection,
         setCurrentCollection,
         artistView,
@@ -1244,7 +1525,6 @@ export function AppProvider({ children }) {
         confirmState,
         askConfirm,
         closeConfirm,
-        // Multi-Crate
         crate,
         activeCrateObj,
         crateState,
@@ -1262,7 +1542,6 @@ export function AppProvider({ children }) {
         addPackageToCrate,
         removePackageFromCrate,
         clearCrate,
-        // Mis Listas
         myListsState,
         activeMyListObj,
         totalAllMyListsTracks,
@@ -1278,7 +1557,6 @@ export function AppProvider({ children }) {
         requestAddToMyList,
         removeTrackFromMyList,
         clearMyList,
-        // Global Player Deck (Hidden when idle!)
         playerQueue,
         setPlayerQueue,
         playerIndex,
@@ -1293,14 +1571,12 @@ export function AppProvider({ children }) {
         playNext,
         playPrev,
         stopPlayback,
-        // Storage & Backup JSON
         storageInfo,
         refreshStorageTelemetry,
         enablePersistentStorage,
         cleanTemporaryData,
         exportFullBackupJson,
         importFullBackupJson,
-        // History & Toast
         history,
         setHistory,
         recordHistory,

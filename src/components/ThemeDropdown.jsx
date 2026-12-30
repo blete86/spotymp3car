@@ -1,7 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Palette, ChevronDown, Check, Sun, Moon, Image as ImageIcon, Droplets, RotateCcw } from 'lucide-react';
+import {
+  Palette,
+  ChevronDown,
+  Check,
+  Sun,
+  Moon,
+  Image as ImageIcon,
+  Droplets,
+  RotateCcw,
+  Upload
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { THEMES, WALLPAPERS, COLOR_PRESETS, getThemeMeta, getWallpaperMeta } from '../utils/themes';
+import { THEMES, COLOR_PRESETS, getThemeMeta } from '../utils/themes';
 
 export default function ThemeDropdown({ sidebarMode = false }) {
   const {
@@ -11,17 +21,23 @@ export default function ThemeDropdown({ sidebarMode = false }) {
     setMode,
     wallpaper,
     setWallpaper,
+    allWallpapers,
+    resolveWallpaperObj,
+    addCustomWallpaperFromFile,
     themeColorsMap,
     updateCurrentThemeColors,
-    resetCurrentThemeColors
+    resetCurrentThemeColors,
+    showToast
   } = useApp();
 
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState('themes'); // 'themes' | 'colors' | 'wallpapers'
+  const [tab, setTab] = useState('themes');
+  const [dragWall, setDragWall] = useState(false);
   const ref = useRef(null);
+  const fileRef = useRef(null);
 
   const current = getThemeMeta(theme);
-  const currentWall = getWallpaperMeta(wallpaper);
+  const currentWall = resolveWallpaperObj(wallpaper);
   const activeColorCfg = themeColorsMap[theme] || { presetId: 'default', useGradient: false };
 
   useEffect(() => {
@@ -31,6 +47,16 @@ export default function ThemeDropdown({ sidebarMode = false }) {
     document.addEventListener('mousedown', onOutside);
     return () => document.removeEventListener('mousedown', onOutside);
   }, []);
+
+  const handleUploadWall = async (file) => {
+    if (!file) return;
+    try {
+      await addCustomWallpaperFromFile(file);
+      showToast(`Fondo propio aplicado al tema ${current.name}`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
 
   const groups = ['Nuevos Diseños Fluidos', 'Clásicos v1.3'];
 
@@ -47,7 +73,7 @@ export default function ThemeDropdown({ sidebarMode = false }) {
           className={`flex items-center justify-between gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold theme-surface hover:opacity-95 transition ${
             sidebarMode ? 'w-full' : ''
           }`}
-          title="Cambiar tema, colores/degradados y fondo fotográfico"
+          title="Cambiar tema, colores/degradados y fondo independiente de este tema"
         >
           <span className="flex items-center gap-1.5 min-w-0">
             <span
@@ -66,7 +92,6 @@ export default function ThemeDropdown({ sidebarMode = false }) {
 
         {open && (
           <div className={`absolute rounded-2xl p-2.5 z-50 theme-dropdown animate-menu-origin ${popoverPosition}`}>
-            {/* 3-Tab Switcher: Temas | Colores | Fondos */}
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl theme-surface mb-2 text-[10px] font-bold">
               <button
                 type="button"
@@ -97,7 +122,6 @@ export default function ThemeDropdown({ sidebarMode = false }) {
               </button>
             </div>
 
-            {/* TAB 1: THEMES */}
             {tab === 'themes' && (
               <div className="max-h-72 overflow-y-auto pr-0.5 space-y-1.5">
                 {groups.map((grp) => (
@@ -111,9 +135,7 @@ export default function ThemeDropdown({ sidebarMode = false }) {
                         <button
                           key={t.id}
                           type="button"
-                          onClick={() => {
-                            setTheme(t.id);
-                          }}
+                          onClick={() => setTheme(t.id)}
                           className={`w-full flex items-start gap-2 px-2.5 py-2 rounded-xl text-left transition ${
                             active ? 'theme-elevated' : 'hover:bg-white/5'
                           }`}
@@ -141,12 +163,11 @@ export default function ThemeDropdown({ sidebarMode = false }) {
               </div>
             )}
 
-            {/* TAB 2: COLORS & GRADIENTS FOR ACTIVE THEME */}
             {tab === 'colors' && (
               <div className="max-h-72 overflow-y-auto pr-0.5 space-y-2">
                 <div className="flex items-center justify-between px-1">
                   <span className="text-[10px] font-mono opacity-65">
-                    Paleta para: <strong>{current.name}</strong>
+                    Paleta de: <strong>{current.name}</strong>
                   </span>
                   {activeColorCfg.presetId && activeColorCfg.presetId !== 'default' && (
                     <button
@@ -187,7 +208,6 @@ export default function ThemeDropdown({ sidebarMode = false }) {
                   })}
                 </div>
 
-                {/* Custom Dual Color & Gradient Picker */}
                 <div className="p-2.5 rounded-xl theme-surface space-y-2 text-[11px]">
                   <div className="font-bold opacity-80">Color / Degradado a medida</div>
                   <div className="flex items-center gap-2">
@@ -246,13 +266,46 @@ export default function ThemeDropdown({ sidebarMode = false }) {
               </div>
             )}
 
-            {/* TAB 3: 10 PHOTOREALISTIC WALLPAPERS */}
             {tab === 'wallpapers' && (
-              <div className="max-h-72 overflow-y-auto pr-0.5 space-y-1">
-                <div className="px-2 py-0.5 text-[10px] font-mono opacity-60 truncate">
-                  Activo: {currentWall.name}
+              <div className="max-h-72 overflow-y-auto pr-0.5 space-y-1.5">
+                <div className="px-1.5 text-[10px] font-mono opacity-65 truncate">
+                  Fondo en <strong>{current.name}</strong>: {currentWall.name}
                 </div>
-                {WALLPAPERS.map((w) => {
+
+                {/* Mini Drag & Drop Uploader right inside dropdown */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragWall(true);
+                  }}
+                  onDragLeave={() => setDragWall(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragWall(false);
+                    const f = e.dataTransfer?.files?.[0];
+                    if (f) handleUploadWall(f);
+                  }}
+                  onClick={() => fileRef.current?.click()}
+                  className={`p-2 rounded-xl border border-dashed text-center cursor-pointer transition text-[10px] flex items-center justify-center gap-1.5 ${
+                    dragWall ? 'theme-elevated scale-[1.01]' : 'theme-surface hover:opacity-95'
+                  }`}
+                  style={{ borderColor: dragWall ? 'var(--accent-primary)' : 'var(--border-color)' }}
+                >
+                  <Upload className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-primary)' }} />
+                  <span className="font-bold">Arrastra o sube tu propia foto</span>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      handleUploadWall(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+
+                {allWallpapers.map((w) => {
                   const active = w.id === wallpaper;
                   return (
                     <button
@@ -294,7 +347,6 @@ export default function ThemeDropdown({ sidebarMode = false }) {
         )}
       </div>
 
-      {/* Contained Elastic Dark / Light Switch */}
       <button
         type="button"
         onClick={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}

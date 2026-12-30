@@ -504,34 +504,51 @@ body.has-custom-wallpaper .theme-card {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 24%, transparent) !important;
 }
 
-/* Smooth Playback Progress Range Slider */
+
+/* Elastic & Magnetic Range Slider (Dimming & Playback Progress) */
 .sonar-range {
   -webkit-appearance: none;
   appearance: none;
-  height: 6px;
+  height: 7px;
   border-radius: 9999px;
   outline: none;
   cursor: pointer;
+  transition: height 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
 }
+
+.sonar-range:hover,
+.sonar-range:active {
+  height: 10px;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent-primary) 45%, transparent);
+}
+
 .sonar-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 17px;
+  height: 17px;
   border-radius: 9999px;
-  background: var(--accent-primary);
-  border: 2px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-  transition: transform 0.15s ease;
+  background: var(--accent-gradient, var(--accent-primary));
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
 }
-.sonar-range::-webkit-slider-thumb:hover {
-  transform: scale(1.25);
+
+.sonar-range:active::-webkit-slider-thumb {
+  transform: scale(1.32);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent-primary) 28%, transparent);
 }
+
 .sonar-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 17px;
+  height: 17px;
   border-radius: 9999px;
   background: var(--accent-primary);
-  border: 2px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.sonar-range:active::-moz-range-thumb {
+  transform: scale(1.32);
 }

@@ -1,6 +1,6 @@
 # Plan de Pruebas de Validación Autoincremental (`TEST_PLAN`) — SonarSync + CarAudio Fixer
 
-> **Regla de mantenimiento:** Este plan de pruebas es estrictamente acumulativo. Conserva la regresión completa desde `v1.0` hasta `v1.8` junto con la batería oficial de pruebas de `CarAudio Fixer` integrado.
+> **Regla de mantenimiento:** Este plan de pruebas es estrictamente acumulativo. Conserva la regresión completa desde `v1.0` hasta `v1.9` junto con la batería oficial de pruebas de `CarAudio Fixer` integrado.
 
 ---
 
@@ -15,7 +15,7 @@
 - [ ] **P6 (Contenedores JD sin tipo "Otros"):** `.crawljob` en `folderwatch` y `.rsdf` en *Cargar contenedor* detectan los flujos reales `.mp4`/`.m4a` en JDownloader 2.
 - [ ] **P7 (Pool Multi-API Cloudflare + Web):** En *Ajustes* se listan las claves `CF#1..N`, se suman sin duplicar las `WEB#1..N` y el contador diario persiste al recargar.
 
-## Bloque III — Nuevas Pruebas de Interfaz, Playlists +100, Artistas y Fondos (v1.8)
+## Bloque III — Nuevas Pruebas de Interfaz, Playlists +100, Artistas y Fondos (v1.9)
 - [ ] **P8 (Corrección de Solapamientos y Sidebar Siempre Visible en `Melodies Stream`):**
   - Verificar que el interruptor Sol/Luna queda perfectamente alineado dentro del ancho de la barra lateral sin pisar la línea divisoria vertical (tanto en modo oscuro como claro).
   - Abrir el desplegable de temas desde abajo a la izquierda en *Melodies*: debe desplegarse **hacia arriba y alineado a la izquierda**, sin cortarse jamás fuera de la pantalla.
@@ -32,7 +32,7 @@
 - [ ] **P13 (10 Fondos Atmosféricos "Efecto Turbio" + Predeterminado):**
   - Desde el desplegable de temas (pestaña *Fondos (10)*) o desde *Ajustes*, alternar entre los 10 fondos musicales (*Consola Analógica*, *Escenario & Directo*, *Estudio Mastering DAW*, *Cabina DJ Jogwheel*, etc.) y el *Fondo predeterminado del tema*, comprobando contraste y legibilidad.
 
-## Bloque IV — Edición en Bandejas, Confirmaciones, `Mis Listas` y Cuadro de Mandos (v1.8)
+## Bloque IV — Edición en Bandejas, Confirmaciones, `Mis Listas` y Cuadro de Mandos (v1.9)
 - [ ] **P14 (Edición Completa de Nombres en Bandejas):** En *Bandejas JD*, pulsar el icono del lápiz para editar el nombre de la **bandeja**, el nombre de un **álbum/playlist** y el **artista/título de una canción individual**, verificando que los cambios se guardan inmediatamente.
 - [ ] **P15 (Confirmación Obligatoria al Borrar o Vaciar):** Intentar vaciar una bandeja, quitar un álbum, borrar una lista de *Mis Listas*, vaciar el *Historial* o limpiar la cola de *CarAudio USB*: en **todos** los casos debe abrirse primero el diálogo modal de confirmación con opción de *Cancelar*.
 - [ ] **P16 (Sección `Mis Listas`, Historial Claro y Conservación Permanente de URLs):**
@@ -50,7 +50,7 @@
 - [ ] **P21 / TP-CAR-04 (Seleccionar Carpeta USB y Empaquetado ZIP Nativo):** Probar *Seleccionar carpeta USB* y *Descargar ZIP para USB*, comprobando que `USB_Auto_MP3_Reparados.zip` descomprime sin errores de CRC32 y adapta su estética a los 6 temas de SonarSync.
 
 
-## Bloque VI — Nuevas Validaciones v1.8 (Fotografías HD, Barra de Avance/Stop, Degradados, Portadas por Canción, IndexedDB y Botón Atrás)
+## Bloque VI — Nuevas Validaciones v1.9 (Fotografías HD, Barra de Avance/Stop, Degradados, Portadas por Canción, IndexedDB y Botón Atrás)
 - [ ] **P22 (10 Fondos Fotográficos Realistas Visibles en Todos los Temas):**
   - Abrir el desplegable superior/lateral → pestaña **Fondos** (o ir a *Ajustes*) y seleccionar cualquiera de las 10 fotografías realistas (*01 Consola de Grabación*, *04 Cabina DJ & Pads RGB*, *10 Amplificador de Válvulas*, etc.).
   - Comprobar que la fotografía se ve nítida en segundo plano en cualquiera de los 6 temas y ajustar el control deslizante de *Velo ahumado* en *Ajustes*.
@@ -71,3 +71,22 @@
   - Probar una URL de playlist de +100 canciones (el Worker intenta primero extraer el token de sesión anónima del reproductor web para paginar más allá de 100) y, si Spotify limita la red sin sesión a 100 temas, usar el enlace directo a *Exportify.net* en `+100 CSV / Varias URLs` comprobando que carga las +100/+500 pistas con sus carátulas individuales HD.
 - [ ] **P29 (IndexedDB Persistente, Espacio Usado, Limpieza y Exportar/Importar `.JSON`):**
   - En *Ajustes → Base de Datos Local IndexedDB*, revisar la barra de espacio usado (`IndexedDB` + `LocalStorage`), pulsar **Hacer Persistente IndexedDB**, probar **Limpiar archivos y cachés innecesarias**, pulsar **Exportar Configuración (.JSON)** y volver a cargarla con **Importar Configuración (.JSON)** verificando que restaura temas, colores, listas, bandejas e historial.
+
+
+## Bloque VII — Nuevas Validaciones v1.9 (Fondos por Tema + Drag & Drop, Sidebar Difuminada, Banner Spotify sin Duplicados, Carátulas Multi-Motor y Auto-Sync)
+- [ ] **P30 (Fondos Independientes por Tema + Subida Arrastrando Imágenes):**
+  - Asignar un fondo fotográfico en *Melodies Stream*, cambiar a *Nocturna Live Club* y asignar otro distinto (o subir una foto propia arrastrándola al recuadro de *Fondos*): al alternar entre ambos temas cada uno conserva su fondo propio.
+- [ ] **P31 (Sidebar Izquierda Ultra-Difuminada Editable + Todos los Iconos con Color en `Melodies`):**
+  - En *Melodies Stream*, verificar que los 6 iconos del menú izquierdo (*Descubrir, Mis Listas, Bandejas JD, CarAudio USB, Historial, Ajustes*) lucen con el color de acento del tema.
+  - Verificar que detrás de la barra lateral izquierda se intuye el fondo mucho más difuminado que en el lienzo principal, y probar en *Ajustes* tanto el deslizador de **Opacidad del panel lateral** como la casilla para dejarlo en **Predeterminado sólido (sin fondo)**.
+- [ ] **P32 (Barra de Oscurecimiento 0%–92% Corregida con Transición Elástica):**
+  - Mover la barra *Oscurecimiento / Velo ahumado sobre la foto* en *Ajustes* desde `0%` (foto totalmente clara y sin relleno rosa a la izquierda) hasta `92%`, comprobando que el relleno coloreado coincide exactamente con el círculo del control y que la barra se expande suavemente al interactuar.
+- [ ] **P33 (Pinchar y Arrastrar CSV + Botón `Explorar Spotify`):**
+  - Pegar cualquier enlace de Spotify en el buscador principal y comprobar que el botón derecho cambia a **`Explorar Spotify`**.
+  - Abrir `+100 CSV / Varias URLs` y arrastrar un archivo `.CSV` directamente encima del recuadro punteado comprobando que se carga al instante.
+- [ ] **P34 (Botón `Sync` a Mano + Sincronización Automática):**
+  - Comprobar que en la parte superior de la barra lateral (y en la cabecera de los demás temas) aparece el botón **`Sync`**, pulsarlo para verificar la sincronización inmediata con IndexedDB / Cloudflare KV y comprobar que al editar una lista o bandeja se auto-sincroniza solo a los ~2 segundos.
+- [ ] **P35 (Banner Panorámico de Artista Estilo Spotify sin Duplicar Imagen ni Título):**
+  - Pegar `https://open.spotify.com/intl-es/artist/66ihevNkSYNzRAl44dx6jJ` y pulsar **Explorar Spotify**: debe mostrarse **un único banner panorámico superior** con *Verificado/a por Spotify*, nombre grande y oyentes mensuales, y debajo directamente la fila *Populares* con las canciones (sin volver a repetir la foto cuadrada ni el título *Carín León — Spotify PlayList*).
+- [ ] **P36 (Carátulas Individuales Distintas en Canciones de Artista y Playlists):**
+  - En esa misma lista de *Carín León* o en una playlist pública, verificar que tras actualizar `worker/worker.js` a la `v1.9` cada canción muestra su **propia carátula individual** (*El Comienzo* en *QUE VUELVAS*, portada de *Según Quién*, *Primera Cita*, etc.) gracias a la triple cascada `Spotify oEmbed` → `Deezer` → `iTunes`.

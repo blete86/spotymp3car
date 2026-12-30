@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppProvider, useApp } from './context/AppContext';
-import { getThemeMeta, getWallpaperMeta } from './utils/themes';
+import { getThemeMeta } from './utils/themes';
 import LockScreen from './components/LockScreen';
 import Header from './components/Header';
 import SidebarNav from './components/SidebarNav';
@@ -19,28 +19,27 @@ import ThemeDropdown from './components/ThemeDropdown';
 import { Loader2, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 function WallpaperBackdrop() {
-  const { wallpaper, wallpaperDim, mode } = useApp();
-  const wallMeta = getWallpaperMeta(wallpaper);
+  const { wallpaper, resolveWallpaperObj, wallpaperDim, mode } = useApp();
+  const wallMeta = resolveWallpaperObj(wallpaper);
   if (!wallMeta || !wallMeta.url) return null;
 
-  const alpha = Math.min(0.92, Math.max(0.2, wallpaperDim / 100));
+  const alpha = Math.min(0.94, Math.max(0, Number(wallpaperDim) / 100));
   const overlayBg =
     mode === 'light'
-      ? `rgba(248, 246, 253, ${Math.max(0.55, alpha)})`
-      : `rgba(8, 9, 15, ${alpha})`;
+      ? `rgba(248, 246, 253, ${alpha.toFixed(2)})`
+      : `rgba(8, 9, 15, ${alpha.toFixed(2)})`;
 
   return (
     <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
       <img
         src={wallMeta.url}
         alt=""
-        className="w-full h-full object-cover scale-[1.02] transition-opacity duration-500"
+        className="w-full h-full object-cover scale-[1.01] transition-all duration-500"
       />
       <div
-        className="absolute inset-0 transition-colors duration-300"
+        className="absolute inset-0 transition-all duration-200"
         style={{
-          background: overlayBg,
-          backdropFilter: 'blur(2.5px)'
+          backgroundColor: overlayBg
         }}
       />
     </div>

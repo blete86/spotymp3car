@@ -8,7 +8,9 @@ import {
   Settings,
   Lock,
   Cpu,
-  Radio
+  Radio,
+  RefreshCw,
+  CheckCircle2
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import ThemeDropdown from './ThemeDropdown';
@@ -16,6 +18,10 @@ import AppLogo from './AppLogo';
 
 export default function SidebarNav({ activeTab, onNavigate }) {
   const {
+    mode,
+    wallpaper,
+    resolveWallpaperObj,
+    sidebarGlass,
     jdOnline,
     refreshJDStatus,
     quotaStats,
@@ -29,12 +35,17 @@ export default function SidebarNav({ activeTab, onNavigate }) {
     setActiveMyListId,
     playerQueue,
     playerIndex,
+    syncStatus,
+    lastSyncedAt,
+    syncNow,
     history,
     lockApp
   } = useApp();
 
   const pendingHistory = history.filter((h) => h.status === 'pending').length;
   const hasActivePlayer = playerIndex >= 0 && playerIndex < playerQueue.length;
+  const activeWall = resolveWallpaperObj(wallpaper);
+  const hasWall = Boolean(activeWall?.url);
 
   const navItems = [
     { id: 'workspace', label: 'Descubrir & CDs', Icon: Disc3, badge: 0 },
@@ -45,23 +56,43 @@ export default function SidebarNav({ activeTab, onNavigate }) {
     { id: 'settings', label: 'Ajustes & APIs', Icon: Settings, badge: 0 }
   ];
 
+  // Sidebar background calculation:
+  // If `sidebarGlass.showWallpaper` is enabled AND a wallpaper is active -> let wallpaper shine through with heavy blur (38px) & user-controlled opacity!
+  // Otherwise -> solid opaque theme background (no background image showing through).
+  const opacityPct = Math.min(98, Math.max(15, Number(sidebarGlass?.opacity ?? 74)));
+  const sidebarBgStyle =
+    sidebarGlass?.showWallpaper && hasWall
+      ? {
+          borderColor: 'var(--border-color)',
+          backgroundColor:
+            mode === 'light'
+              ? `rgba(248, 246, 253, ${(opacityPct / 100).toFixed(2)})`
+              : `rgba(11, 9, 20, ${(opacityPct / 100).toFixed(2)})`,
+          backdropFilter: 'blur(38px) saturate(135%)',
+          WebkitBackdropFilter: 'blur(38px) saturate(135%)'
+        }
+      : {
+          borderColor: 'var(--border-color)',
+          backgroundColor: 'var(--bg-primary)'
+        };
+
+  const syncTimeLabel = lastSyncedAt
+    ? lastSyncedAt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+    : 'Auto';
+
   return (
     <aside
       className={`w-full lg:w-64 ${
         hasActivePlayer ? 'lg:h-[calc(100vh-5.4rem)]' : 'lg:h-screen'
-      } lg:sticky lg:top-0 shrink-0 flex flex-col justify-between p-4 border-b lg:border-b-0 lg:border-r z-30 transition-all`}
-      style={{
-        borderColor: 'var(--border-color)',
-        backgroundColor: 'color-mix(in srgb, var(--bg-primary) 86%, transparent)',
-        backdropFilter: 'blur(16px)'
-      }}
+      } lg:sticky lg:top-0 shrink-0 flex flex-col justify-between p-4 border-b lg:border-b-0 lg:border-r z-30 transition-all duration-300`}
+      style={sidebarBgStyle}
     >
       {/* Top Scrollable Navigation & Quick Lists */}
       <div className="flex flex-col min-h-0 flex-1 overflow-y-auto pr-0.5 space-y-5">
-        {/* Brand */}
-        <div className="flex items-center justify-between shrink-0">
+        {/* Brand + Quick Sync Button */}
+        <div className="flex items-center justify-between gap-2 shrink-0">
           <div
-            className="flex items-center gap-2.5 cursor-pointer"
+            className="flex items-center gap-2.5 cursor-pointer min-w-0"
             onClick={() => onNavigate('workspace')}
           >
             <AppLogo className="w-9 h-9 shrink-0" />
@@ -69,20 +100,37 @@ export default function SidebarNav({ activeTab, onNavigate }) {
               <span className="font-extrabold text-lg tracking-tight block leading-none">
                 Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
               </span>
-              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v1.8</span>
+              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v1.9</span>
             </div>
           </div>
 
-          <button
-            onClick={lockApp}
-            title="Bloquear aplicación"
-            className="p-2 rounded-full opacity-60 hover:opacity-100 lg:hidden"
-          >
-            <Lock className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => syncNow({ silent: false })}
+              disabled={syncStatus === 'syncing'}
+              title={`Sincronización automática activa (Última: ${syncTimeLabel}). Clic para sincronizar ahora.`}
+              className="px-2.5 py-1.5 rounded-full text-[10px] font-mono font-bold theme-surface flex items-center gap-1 hover:scale-105 transition"
+            >
+              {syncStatus === 'syncing' ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+              )}
+              <span>Sync</span>
+            </button>
+
+            <button
+              onClick={lockApp}
+              title="Bloquear aplicación"
+              className="p-2 rounded-full opacity-60 hover:opacity-100 lg:hidden"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Navigation Menu */}
+        {/* Navigation Menu — ALL 6 ICONS COLORED WITH THEME ACCENT! */}
         <nav className="flex lg:flex-col gap-1 overflow-x-auto pb-1 lg:pb-0 shrink-0">
           {navItems.map(({ id, label, Icon, badge }) => {
             const active = activeTab === id;
@@ -93,13 +141,13 @@ export default function SidebarNav({ activeTab, onNavigate }) {
                 className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-all shrink-0 ${
                   active
                     ? 'theme-btn-primary shadow-md'
-                    : 'opacity-75 hover:opacity-100 hover:bg-white/5'
+                    : 'opacity-85 hover:opacity-100 hover:bg-white/5'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Icon
-                    className="w-4 h-4 shrink-0"
-                    style={!active && (id === 'mylists' || id === 'crate') ? { color: 'var(--accent-primary)' } : undefined}
+                    className="w-4 h-4 shrink-0 transition-transform"
+                    style={!active ? { color: 'var(--accent-primary)' } : undefined}
                   />
                   <span className="truncate">{label}</span>
                 </div>
@@ -113,7 +161,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
           })}
         </nav>
 
-        {/* Quick Shortcuts: Mis Listas + Bandejas JD with Theme Accent Pink/Gradient Typography! */}
+        {/* Quick Shortcuts: Mis Listas + Bandejas JD */}
         <div className="hidden lg:block space-y-3.5 pt-1">
           <div>
             <div
