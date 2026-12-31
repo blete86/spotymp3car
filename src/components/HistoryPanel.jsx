@@ -159,6 +159,7 @@ export default function HistoryPanel({ onLoadIntoWorkspace }) {
           ].map((tab) => (
             <button
               key={tab.id}
+              title={`Filtrar historial por: ${tab.label}`}
               onClick={() => setFilter(tab.id)}
               className={`px-3.5 py-2 rounded-full text-xs font-bold transition ${
                 filter === tab.id ? 'theme-btn-primary animate-elastic' : 'theme-surface opacity-75 hover:opacity-100'
@@ -178,6 +179,7 @@ export default function HistoryPanel({ onLoadIntoWorkspace }) {
                   onConfirm: () => setHistory([])
                 })
               }
+              title="Borrar todos los registros del historial musical (pide confirmación)"
               className="px-3.5 py-2 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20"
             >
               Vaciar historial

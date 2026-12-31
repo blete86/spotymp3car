@@ -9,18 +9,29 @@ Aplicación web progresiva (**PWA**) 100 % alojada en **GitHub Pages**, respalda
 ### A. Publicar o actualizar Frontend en GitHub Pages
 1. En tu repositorio de GitHub verifica en **Settings → Pages → Source** que esté seleccionado **GitHub Actions**.
 2. Abre **github.dev** pulsando `.` en tu repositorio.
-3. Descomprime `sonarsync_project_v2.5.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
+3. Descomprime `sonarsync_project_v2.7.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
 4. Haz **Commit & Push**. En ~45 segundos GitHub Actions publicará la nueva versión.
 
 ### B. Actualizar Backend en Cloudflare Worker
 1. Entra en `dash.cloudflare.com` → **Workers & Pages** → tu Worker → **Edit code**.
-2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.5) y pulsa **Deploy**.
+2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.7) y pulsa **Deploy**.
 
 ---
 
 ## Historial Autoincremental de Revisiones (Changelog Acumulativo)
 
-* **v2.5 (Actual) — Fix Crítico de Renderizado en URLs de Spotify, Persistencia de Vista Exacta al Refrescar (`F5`) y Botón `Anterior` con Re-escucha a 0 Cuota / 0 Basura:**
+* **v2.7 (Actual) — Barra de Filtros Desplegable por Icono, Reset Circular Limpio, Aviso `+100` Discreto con Transición `Ver más` y Tooltips Universales en Todos los Botones:**
+  - **Barra de Filtros Oculta por Defecto tras Botón de Icono (`TrackList.jsx`):** En *Descubrir*, la línea con los selectores de filtro y ordenación (*Artista*, *Año*, *Género*, *Ordenar*) permanece oculta para despejar la interfaz y solo se despliega con transición suave al pulsar un nuevo botón de **solo icono** (`SlidersHorizontal`) situado justo a la derecha de *Edición Limpia CD* (mostrando un punto luminoso si hay algún filtro activo mientras está plegada).
+  - **Botón de Restaurar Filtros de Solo Icono Circular (`RotateCcw`):** Al aplicar cualquier filtro u ordenación en *Descubrir*, el botón para restaurar el listado muestra únicamente el icono de la flecha circular sin el texto `"Reset"`.
+  - **Aviso de Límite Público de 100 Pistas Discreto con `Ver más` (`Menu from Button`):** Eliminado el cartel amarillo gigante a ancho completo; ahora se integra discretamente junto al contador de pistas seleccionadas como una pequeña cápsula amarilla con el triángulo de aviso y **`Ver más`**, desplegando el texto explicativo mediante una transición emergente anclada al botón (`animate-menu-origin`) solo cuando se pulsa.
+  - **Tooltips Descriptivos (`title`) en el 100 % de los Botones de la App:** Revisados todos los componentes de SonarSync y CarAudio USB para que al pasar el ratón sobre cualquier botón aparezca su descripción clara de uso.
+* **v2.6 — Anclaje Fijo Real de Barra Lateral (`Melodies`) y Cola de Metadatos en 2º Plano Segura contra el Límite de 50 Subpeticiones de Cloudflare + Caché Ultra-Compacta:**
+  - **Barra Lateral Izquierda 100 % Inmóvil al Hacer Scroll Extremo (`SidebarNav.jsx` + `App.jsx`):** Sustituido el posicionamiento `lg:sticky` dentro de contenedor con `padding-bottom` (que al llegar al final de listas largas empujaba el menú hacia arriba recortando el logotipo) por anclaje `lg:fixed lg:top-0 lg:left-0` independiente del scroll con columna compensada (`lg:pl-64`), manteniendo la barra lateral clavada al milímetro de principio a fin.
+  - **Solución al Corte `41 → 18 → 9` en Año y Género (Respeto Estricto del Límite de 50 Subrequests de Cloudflare Workers):**
+    - En planes gratuitos de Cloudflare Workers cada invocación admite hasta 50 `fetch()` salientes; enviar lotes de 20 canciones disparaba ~80 subpeticiones y cortaba las últimas ~8 canciones de cada bloque.
+    - Ahora el cliente procesa **micro-lotes silenciosos de 8 canciones en segundo plano** (con pausa de `220 ms` entre lotes y *timeout* de seguridad) y el Worker (`worker.js` v2.6) aplica una cascada secuencial con contador de presupuesto (`budget.max = 42`, priorizando Deezer + caché de álbum antes de consultar iTunes o Spotify), completando listas de 100 o 500 pistas de una sola pasada sin ralentizar la interfaz.
+  - **Diccionario Persistente Ultra-Compacto (`{ y, g, c, d: 1 }`) sin Bucles Infinitos:** Cada canción verificada guarda sus metadatos en formato mínimo (~70–95 bytes por pista en `trackMetaCache`, IndexedDB + LocalStorage) junto con la marca de verificación `d: 1` (`metaChecked`). La próxima vez que esa canción aparezca en cualquier playlist o búsqueda carga su Año y Género en `0 ms` sin volver a pedirlos, y si una pista independiente no existe en ningún catálogo público se marca igualmente como revisada para no quedarse buscando eternamente ni generar errores.
+* **v2.5 — Fix Crítico de Renderizado en URLs de Spotify, Persistencia de Vista Exacta al Refrescar (`F5`) y Botón `Anterior` con Re-escucha a 0 Cuota / 0 Basura:**
   - **Solución al Pantalla en Blanco al Cargar URLs de Spotify (`TrackList.jsx` + `ViewErrorBoundary`):** Corregido el orden de ejecución de React Hooks (`useMemo` de filtros de año/género que en `v2.4` habían quedado debajo de los `return` tempranos de `loadingCollection` / `!currentCollection`, provocando que React desmontara la pantalla al recibir una colección de Spotify) e incorporado un escudo `ViewErrorBoundary` de recuperación automática.
   - **Persistencia de Posición Exacta al Refrescar la Web (`F5`):** Al recargar el navegador, la aplicación permanece exactamente en la sección, álbum, playlist o pestaña de discografía donde estabas mediante una única ranura sobrescribible (`sonarsync_last_view_v1` sincronizada con `window.history.replaceState`) sin acumular basura en memoria.
   - **Control Simétrico `Anterior` / `Siguiente` sin Gasto de Tokens ni Basura en Disco:** El botón **`Anterior`** (con etiqueta visible y tooltip indicando la canción previa) vuelve a reproducir cualquier pista ya escuchada leyendo directamente su `videoId` de 11 caracteres guardado en la cola/`resolvedUrlCache` (**0 llamadas a YouTube API, 0 tokens y 0 archivos de audio/vídeo en IndexedDB**), permite saltar a la última pista si la repetición de cola está activa o reiniciar desde `0:00` en la pista #1.

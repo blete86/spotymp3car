@@ -1,5 +1,5 @@
 /**
- * SONARSYNC CLOUDFLARE WORKER (v2.5)
+ * SONARSYNC CLOUDFLARE WORKER (v2.7)
  * Listo para copiar y pegar directamente en el editor web de dash.cloudflare.com
  *
  * Variables en Settings -> Variables and Secrets de tu Worker:
@@ -24,7 +24,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/' || url.pathname === '/health') {
-      return jsonResponse({ service: 'SonarSync Worker v2.5', status: 'online' }, 200, corsHeaders);
+      return jsonResponse({ service: 'SonarSync Worker v2.7', status: 'online' }, 200, corsHeaders);
     }
 
     const clientKey = request.headers.get('X-Sonar-Key') || '';
@@ -831,9 +831,10 @@ function extractSpotifyTrackId(uidOrUri = '') {
 
 function cleanSongTitleForCoverSearch(title = '') {
   return String(title)
-    .replace(/\((?:feat|ft|with|con|en vivo|live)[^)]*\)/gi, '')
-    .replace(/\[(?:feat|ft|with|con)[^\]]*\]/gi, '')
-    .replace(/\s+-\s+(?:remastered|live|version|edit).*$/i, '')
+    .replace(/\((?:feat|ft|with|con|en vivo|live|prod|video|official|bpa)[^)]*\)/gi, '')
+    .replace(/\[(?:feat|ft|with|con|prod|official)[^\]]*\]/gi, '')
+    .replace(/\s+-\s+(?:remastered|live|version|edit|remix).*$/i, '')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -843,12 +844,22 @@ function capitalizeGenre(g = '') {
   return clean.charAt(0).toUpperCase() + clean.slice(1);
 }
 
-async function lookupDeezerAlbumMetaCached(albumId, albumMemo, env) {
+async function safeFetchJsonTimed(url, timeoutMs = 4200) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await safeFetchJson(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function lookupDeezerAlbumMetaCached(albumId, albumMemo, env, budget) {
   if (!albumId) return { year: '', genre: '', cover: '' };
   const key = String(albumId);
   if (albumMemo.has(key)) return albumMemo.get(key);
 
-  const kvKey = `dzalbmeta:v24:${key}`;
+  const kvKey = `dzalbmeta:v26:${key}`;
   if (env?.SONARSYNC_CACHE) {
     try {
       const c = await env.SONARSYNC_CACHE.get(kvKey, 'json');
@@ -859,8 +870,13 @@ async function lookupDeezerAlbumMetaCached(albumId, albumMemo, env) {
     } catch {}
   }
 
+  if (budget.used >= budget.max) {
+    return { year: '', genre: '', cover: '' };
+  }
+
   try {
-    const alb = await safeFetchJson(`https://api.deezer.com/album/${encodeURIComponent(key)}`);
+    budget.used += 1;
+    const alb = await safeFetchJsonTimed(`https://api.deezer.com/album/${encodeURIComponent(key)}`, 3800);
     const out = {
       year: alb?.release_date ? String(alb.release_date).slice(0, 4) : '',
       genre: alb?.genres?.data?.[0]?.name || '',
@@ -880,23 +896,23 @@ async function lookupDeezerAlbumMetaCached(albumId, albumMemo, env) {
   }
 }
 
-async function resolveSingleTrackMeta(trk, env, albumMemo = new Map()) {
+async function resolveSingleTrackMeta(trk, env, albumMemo, budget) {
   const spTrackId = extractSpotifyTrackId(trk.spotifyTrackId || trk.uri || trk.id || '');
   const cleanTitle = cleanSongTitleForCoverSearch(trk.title || '');
   const primaryArtist = (trk.artist || '')
     .replace(/\u00a0/g, ' ')
     .split(/,|&|\by\b|\bfeat\.?\b|\bft\.?\b/i)[0]
+    .replace(/\.$/, '')
     .trim();
 
   const cacheKey = spTrackId
-    ? `meta:v24:sp:${spTrackId}`
-    : `meta:v24:q:${primaryArtist.toLowerCase()}:${cleanTitle.toLowerCase()}`;
+    ? `meta:v26:sp:${spTrackId}`
+    : `meta:v26:q:${primaryArtist.toLowerCase()}:${cleanTitle.toLowerCase()}`;
 
   if (env?.SONARSYNC_CACHE) {
     try {
       const cached = await env.SONARSYNC_CACHE.get(cacheKey, 'json');
-      // Require BOTH cover AND at least year or genre so partial entries get upgraded!
-      if (cached && cached.cover && cached.year && cached.genre) {
+      if (cached && cached.checked && (cached.year || cached.genre || cached.exhausted)) {
         return cached;
       }
     } catch {}
@@ -908,81 +924,94 @@ async function resolveSingleTrackMeta(trk, env, albumMemo = new Map()) {
 
   const q = `${primaryArtist} ${cleanTitle}`.trim();
 
-  // Step 1 (Parallel): Spotify Track oEmbed (exact cover) + Deezer Track Search (always works on Cloudflare IPs + gives album.id!) + iTunes ES Search
-  const [oeRes, dzRes, itRes] = await Promise.all([
-    spTrackId && !foundCover
-      ? safeFetchJson(
-          `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${spTrackId}`)}`
-        ).catch(() => null)
-      : Promise.resolve(null),
-    cleanTitle
-      ? safeFetchJson(`https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=3`).catch(
-          () => null
-        )
-      : Promise.resolve(null),
-    cleanTitle && (!foundYear || !foundGenre)
-      ? safeFetchJson(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=ES&entity=song&limit=3`
-        ).catch(() => null)
-      : Promise.resolve(null)
-  ]);
-
-  if (oeRes?.thumbnail_url) {
-    foundCover = upgradeSpotifyImageHiRes(oeRes.thumbnail_url);
-  }
-
-  // Extract from iTunes if it wasn't rate-limited
-  const itList = itRes?.results || [];
-  const bestIt =
-    itList.find(
-      (r) =>
-        primaryArtist &&
-        String(r.artistName || '')
-          .toLowerCase()
-          .includes(primaryArtist.toLowerCase())
-    ) || itList[0];
-
-  if (bestIt) {
-    if (!foundYear && bestIt.releaseDate) {
-      foundYear = String(bestIt.releaseDate).slice(0, 4);
-    }
-    if (!foundGenre && bestIt.primaryGenreName) {
-      foundGenre = capitalizeGenre(bestIt.primaryGenreName);
-    }
-    if (!foundCover && bestIt.artworkUrl100) {
-      foundCover = bestIt.artworkUrl100
-        .replace('100x100bb', '600x600bb')
-        .replace('100x100', '600x600');
-    }
-  }
-
-  // Extract from Deezer Track + Deezer Album Details (`release_date` -> Year & `genres.data[0].name` -> Genre!)
-  const dzList = dzRes?.data || [];
-  const bestDz =
-    dzList.find(
-      (d) =>
-        primaryArtist &&
-        String(d.artist?.name || '')
-          .toLowerCase()
-          .includes(primaryArtist.toLowerCase())
-    ) || dzList[0];
-
-  if (bestDz?.album) {
-    if (!foundCover) {
-      foundCover = bestDz.album.cover_big || bestDz.album.cover_medium || '';
-    }
-    if ((!foundYear || !foundGenre) && bestDz.album.id) {
-      const albMeta = await lookupDeezerAlbumMetaCached(bestDz.album.id, albumMemo, env);
-      if (!foundYear && albMeta.year) foundYear = albMeta.year;
-      if (!foundGenre && albMeta.genre) foundGenre = capitalizeGenre(albMeta.genre);
-      if (!foundCover && albMeta.cover) foundCover = albMeta.cover;
-    }
-  }
-
-  // Step 2 Fallback: If Year is still missing and we have a Spotify Track ID, check Spotify Embed releaseDate
-  if (!foundYear && spTrackId) {
+  // Engine 1: Deezer Track -> Deezer Album (Fastest on Cloudflare, zero rate-limit issues, 1-2 subrequests!)
+  if (cleanTitle && budget.used < budget.max) {
     try {
+      budget.used += 1;
+      const dzRes = await safeFetchJsonTimed(
+        `https://api.deezer.com/search/track?q=${encodeURIComponent(q)}&limit=3`,
+        3800
+      );
+      const dzList = dzRes?.data || [];
+      const bestDz =
+        dzList.find(
+          (d) =>
+            primaryArtist &&
+            String(d.artist?.name || '')
+              .toLowerCase()
+              .includes(primaryArtist.toLowerCase())
+        ) || dzList[0];
+
+      if (bestDz?.album) {
+        if (!foundCover) {
+          foundCover = bestDz.album.cover_big || bestDz.album.cover_medium || '';
+        }
+        if ((!foundYear || !foundGenre) && bestDz.album.id) {
+          const albMeta = await lookupDeezerAlbumMetaCached(bestDz.album.id, albumMemo, env, budget);
+          if (!foundYear && albMeta.year) foundYear = albMeta.year;
+          if (!foundGenre && albMeta.genre) foundGenre = capitalizeGenre(albMeta.genre);
+          if (!foundCover && albMeta.cover) foundCover = albMeta.cover;
+        }
+      }
+    } catch {}
+  }
+
+  // Engine 2: Official Spotify Track oEmbed (if exact Spotify cover still needed, 1 subrequest)
+  if (spTrackId && !foundCover && budget.used < budget.max) {
+    try {
+      budget.used += 1;
+      const oeRes = await safeFetchJsonTimed(
+        `https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${spTrackId}`)}`,
+        3500
+      );
+      if (oeRes?.thumbnail_url) {
+        foundCover = upgradeSpotifyImageHiRes(oeRes.thumbnail_url);
+      }
+    } catch {}
+  }
+
+  // Engine 3: iTunes ES Search (ONLY called if Year or Genre is still missing -> avoids iTunes rate-limits!)
+  if (cleanTitle && (!foundYear || !foundGenre || !foundCover) && budget.used < budget.max) {
+    try {
+      budget.used += 1;
+      const itRes = await safeFetchJsonTimed(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=ES&entity=song&limit=3`,
+        3800
+      );
+      const itList = itRes?.results || [];
+      const bestIt =
+        itList.find(
+          (r) =>
+            primaryArtist &&
+            String(r.artistName || '')
+              .toLowerCase()
+              .includes(primaryArtist.toLowerCase())
+        ) || itList[0];
+
+      if (bestIt) {
+        if (!foundYear && bestIt.releaseDate) {
+          foundYear = String(bestIt.releaseDate).slice(0, 4);
+        }
+        if (!foundGenre && bestIt.primaryGenreName) {
+          foundGenre = capitalizeGenre(bestIt.primaryGenreName);
+        }
+        if (!foundCover && bestIt.artworkUrl100) {
+          foundCover = bestIt.artworkUrl100
+            .replace('100x100bb', '600x600bb')
+            .replace('100x100', '600x600');
+        }
+      }
+    } catch {}
+  }
+
+  // Engine 4: Spotify Track Embed HTML (fallback for exact release year on brand-new Spotify exclusives)
+  if (!foundYear && spTrackId && budget.used < budget.max) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      budget.used += 1;
       const emb = await fetch(`https://open.spotify.com/embed/track/${spTrackId}`, {
+        signal: controller.signal,
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -993,75 +1022,56 @@ async function resolveSingleTrackMeta(trk, env, albumMemo = new Map()) {
         const isoMatch = html.match(/"isoString"\s*:\s*"(\d{4})-/);
         if (isoMatch?.[1]) foundYear = isoMatch[1];
       }
-    } catch {}
+    } catch {} finally {
+      clearTimeout(timer);
+    }
   }
 
-  // Step 3 Fallback: MusicBrainz Open API (Zero rate limits on Cloudflare IPs) if Year or Genre still missing
-  if ((!foundYear || !foundGenre) && cleanTitle) {
-    try {
-      const mbQuery = primaryArtist
-        ? `recording:"${cleanTitle}" AND artist:"${primaryArtist}"`
-        : `recording:"${cleanTitle}"`;
-      const mb = await fetch(
-        `https://musicbrainz.org/ws/2/recording/?query=${encodeURIComponent(mbQuery)}&fmt=json&limit=2`,
-        {
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': 'SonarSyncPWA/2.5 (https://github.com/sonarsync)'
-          }
-        }
-      ).then((r) => (r.ok ? r.json() : null));
-
-      const rec = mb?.recordings?.[0];
-      if (rec) {
-        if (!foundYear) {
-          const dateStr = rec['first-release-date'] || rec.releases?.[0]?.date || '';
-          if (dateStr && /^\d{4}/.test(dateStr)) {
-            foundYear = dateStr.slice(0, 4);
-          }
-        }
-        if (!foundGenre && Array.isArray(rec.tags) && rec.tags.length > 0) {
-          const sortedTags = [...rec.tags].sort((a, b) => (b.count || 0) - (a.count || 0));
-          if (sortedTags[0]?.name) {
-            foundGenre = capitalizeGenre(sortedTags[0].name);
-          }
-        }
-      }
-    } catch {}
-  }
+  const budgetExhaustedBeforeFinish = budget.used >= budget.max && !foundYear && !foundGenre;
 
   const out = {
     cover: foundCover,
     year: foundYear,
-    genre: foundGenre
+    genre: foundGenre,
+    checked: !budgetExhaustedBeforeFinish,
+    exhausted: !budgetExhaustedBeforeFinish && !foundYear && !foundGenre
   };
 
-  if (env?.SONARSYNC_CACHE && (foundCover || foundYear || foundGenre)) {
+  if (env?.SONARSYNC_CACHE && out.checked && (foundCover || foundYear || foundGenre || out.exhausted)) {
+    const ttl = foundYear && foundGenre ? 60 * 60 * 24 * 30 : 60 * 60 * 24 * 5;
     await env.SONARSYNC_CACHE.put(cacheKey, JSON.stringify(out), {
-      expirationTtl: 60 * 60 * 24 * 30
+      expirationTtl: ttl
     }).catch(() => {});
   }
 
   return out;
 }
 
+/**
+ * Processes up to 10 tracks per Worker invocation with a strict 42-subrequest ceiling
+ * so Cloudflare Workers Free Tier (50-subrequest limit) NEVER truncates a batch!
+ */
 async function hydrateTrackCoversBatch(tracksInput, env) {
-  const slice = (tracksInput || []).slice(0, 25);
-  const CONCURRENCY = 6;
+  const slice = (tracksInput || []).slice(0, 10);
+  const CONCURRENCY = 4;
   const coverMap = {};
   const metaMap = {};
   const albumMemo = new Map();
+  const budget = { used: 0, max: 42 };
 
   for (let i = 0; i < slice.length; i += CONCURRENCY) {
     const chunk = slice.slice(i, i + CONCURRENCY);
     await Promise.all(
       chunk.map(async (trk) => {
-        const info = await resolveSingleTrackMeta(trk, env, albumMemo);
+        const info = await resolveSingleTrackMeta(trk, env, albumMemo, budget);
         if (trk.id) {
           if (info.cover) coverMap[trk.id] = info.cover;
-          if (info.cover || info.year || info.genre) {
-            metaMap[trk.id] = info;
-          }
+          metaMap[trk.id] = {
+            cover: info.cover || '',
+            year: info.year || '',
+            genre: info.genre || '',
+            checked: Boolean(info.checked)
+          };
         }
       })
     );

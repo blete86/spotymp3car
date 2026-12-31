@@ -439,6 +439,7 @@ export default function WrappedModal({ open, onClose }) {
                 <button
                   key={idx}
                   type="button"
+                  title={`Ir al capítulo ${idx + 1} del Wrapped`}
                   onClick={() => {
                     setSlideIdx(idx);
                     setProgressPct(0);
@@ -732,6 +733,7 @@ export default function WrappedModal({ open, onClose }) {
 
               <button
                 type="button"
+                title="Generar y descargar tu póster resumen SonarSync Wrapped en imagen PNG de alta resolución"
                 onClick={handleDownloadWrappedPoster}
                 className="theme-btn-primary w-full py-3.5 text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xl"
               >
@@ -746,6 +748,7 @@ export default function WrappedModal({ open, onClose }) {
         <div className="relative z-20 px-5 pb-5 flex items-center justify-between text-xs">
           <button
             type="button"
+            title="Volver a la diapositiva anterior"
             onClick={goPrev}
             disabled={slideIdx === 0}
             className="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-30 flex items-center gap-1 transition"
@@ -760,6 +763,7 @@ export default function WrappedModal({ open, onClose }) {
           {slideIdx < totalSlides - 1 ? (
             <button
               type="button"
+              title="Avanzar a la siguiente diapositiva"
               onClick={goNext}
               className="px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 font-bold flex items-center gap-1 transition"
             >
@@ -768,6 +772,7 @@ export default function WrappedModal({ open, onClose }) {
           ) : (
             <button
               type="button"
+              title="Cerrar presentación Wrapped"
               onClick={onClose}
               className="px-4 py-2 rounded-full bg-white/20 hover:bg-white/30 font-bold transition"
             >

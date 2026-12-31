@@ -84,14 +84,14 @@ export default function MyListsPanel({ onBackToSearch }) {
 
   // Auto-enrich Year & Genre silently in background for any saved tracks missing metadata!
   useEffect(() => {
-    const missingMeta = tracks.filter((t) => !t.year || !t.genre);
+    const missingMeta = tracks.filter((t) => !t.metaChecked && (!t.year || !t.genre));
     if (!missingMeta.length) return;
     let cancelled = false;
 
     (async () => {
-      for (let i = 0; i < missingMeta.length; i += 20) {
+      for (let i = 0; i < missingMeta.length; i += 8) {
         if (cancelled) break;
-        const slice = missingMeta.slice(i, i + 20).map((t) => ({
+        const slice = missingMeta.slice(i, i + 8).map((t) => ({
         id: t.id,
         spotifyTrackId: t.spotifyTrackId || '',
         title: t.title,
@@ -106,14 +106,13 @@ export default function MyListsPanel({ onBackToSearch }) {
         const metaMap = res.meta || {};
         const byNorm = {};
         for (const item of slice) {
-          if (metaMap[item.id]) {
-            const nk = `${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`;
-            byNorm[nk] = metaMap[item.id];
-          }
+          const nk = `${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`;
+          byNorm[nk] = { ...(metaMap[item.id] || {}), checked: true };
         }
           if (Object.keys(byNorm).length > 0) {
             propagateTrackMetadata(byNorm);
           }
+          await new Promise((r) => setTimeout(r, 240));
         } catch {
           break;
         }
@@ -202,8 +201,8 @@ export default function MyListsPanel({ onBackToSearch }) {
     }
     setEnrichingListMeta(true);
     try {
-      for (let i = 0; i < missing.length; i += 20) {
-        const slice = missing.slice(i, i + 20).map((t) => ({
+      for (let i = 0; i < missing.length; i += 8) {
+        const slice = missing.slice(i, i + 8).map((t) => ({
           id: t.id,
           spotifyTrackId: t.spotifyTrackId || '',
           title: t.title,
@@ -322,6 +321,7 @@ export default function MyListsPanel({ onBackToSearch }) {
               <button
                 key={lst.id}
                 type="button"
+                title={`Abrir la lista "${lst.name}"`}
                 onClick={() => {
                   setActiveMyListId(lst.id);
                   setEditingListTitle(false);
@@ -346,6 +346,7 @@ export default function MyListsPanel({ onBackToSearch }) {
           {!showNewInput ? (
             <button
               type="button"
+              title="Crear una nueva lista personal de reproducción"
               onClick={() => setShowNewInput(true)}
               className="px-3.5 py-2 rounded-full text-xs font-semibold theme-surface hover:opacity-100 opacity-80 flex items-center gap-1.5"
             >
@@ -362,11 +363,12 @@ export default function MyListsPanel({ onBackToSearch }) {
                 onChange={(e) => setNewListName(e.target.value)}
                 className="px-3 py-1.5 rounded-full text-xs theme-surface focus:outline-none"
               />
-              <button type="submit" className="theme-btn-primary px-3 py-1.5 text-xs">
+              <button type="submit" title="Guardar nueva lista personal" className="theme-btn-primary px-3 py-1.5 text-xs">
                 Crear
               </button>
               <button
                 type="button"
+                title="Cancelar creación de lista"
                 onClick={() => setShowNewInput(false)}
                 className="px-2 py-1.5 text-xs opacity-65"
               >
@@ -381,6 +383,7 @@ export default function MyListsPanel({ onBackToSearch }) {
           {!isDefault ? (
             <button
               type="button"
+              title="Establecer esta lista como predeterminada al guardar canciones"
               onClick={() => setDefaultMyList(activeMyListObj.id)}
               className="px-3 py-1.5 rounded-full text-xs font-semibold theme-surface flex items-center gap-1.5 opacity-85 hover:opacity-100"
             >
@@ -407,6 +410,7 @@ export default function MyListsPanel({ onBackToSearch }) {
             <>
               <button
                 type="button"
+                title="Cambiar el nombre de esta lista personal"
                 onClick={() => {
                   setListTitleDraft(activeMyListObj?.name || '');
                   setEditingListTitle(true);
@@ -456,11 +460,12 @@ export default function MyListsPanel({ onBackToSearch }) {
                 onChange={(e) => setListTitleDraft(e.target.value)}
                 className="px-3.5 py-2 rounded-xl text-base font-extrabold theme-surface focus:outline-none"
               />
-              <button type="submit" className="theme-btn-primary p-2 rounded-xl">
+              <button type="submit" title="Guardar nuevo nombre de la lista" className="theme-btn-primary p-2 rounded-xl">
                 <Check className="w-4 h-4" />
               </button>
               <button
                 type="button"
+                title="Cancelar edición del nombre"
                 onClick={() => setEditingListTitle(false)}
                 className="p-2 rounded-xl theme-surface"
               >
@@ -490,6 +495,7 @@ export default function MyListsPanel({ onBackToSearch }) {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
+              title="Iniciar reproducción continua de las canciones de esta lista"
               onClick={() => handlePlayFilteredList(0)}
               disabled={!filteredTracks.length}
               className="theme-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 shadow-lg"
@@ -505,6 +511,7 @@ export default function MyListsPanel({ onBackToSearch }) {
             {filteredTracks.some((t) => !t.url) && (
               <button
                 type="button"
+                title="Buscar y guardar permanentemente las URLs de YouTube de las canciones que aún no la tengan"
                 onClick={handleResolveMissingUrls}
                 disabled={resolvingUrls}
                 className="px-4 py-2.5 rounded-full text-xs font-bold theme-elevated flex items-center gap-1.5"
@@ -522,6 +529,7 @@ export default function MyListsPanel({ onBackToSearch }) {
 
             <button
               type="button"
+              title="Enviar las canciones de esta lista a una Bandeja JDownloader"
               onClick={handleSendListToCrate}
               disabled={!filteredTracks.length}
               className="px-4 py-2.5 rounded-full text-xs font-bold theme-surface hover:opacity-100 opacity-90 flex items-center gap-1.5"
@@ -542,6 +550,7 @@ export default function MyListsPanel({ onBackToSearch }) {
                   onConfirm: () => clearMyList(activeMyListObj.id)
                 })
               }
+              title="Quitar todas las canciones de esta lista (pide confirmación)"
               className="px-3.5 py-2.5 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20 flex items-center gap-1.5"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -628,9 +637,10 @@ export default function MyListsPanel({ onBackToSearch }) {
             </select>
           </div>
 
-          {tracks.some((t) => !t.year || !t.genre) && (
+          {tracks.some((t) => !t.metaChecked && (!t.year || !t.genre)) && (
             <button
               type="button"
+              title="Completar Año y Género faltantes desde los catálogos musicales"
               onClick={handleManualEnrichListMeta}
               disabled={enrichingListMeta}
               className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated flex items-center gap-1.5 ml-auto"
@@ -643,7 +653,7 @@ export default function MyListsPanel({ onBackToSearch }) {
               <span>
                 {enrichingListMeta
                   ? 'Completando Año/Género…'
-                  : `Completar Año/Género (${tracks.filter((t) => !t.year || !t.genre).length})`}
+                  : `2º plano Año/Género (${tracks.filter((t) => !t.metaChecked && (!t.year || !t.genre)).length})`}
               </span>
             </button>
           )}
@@ -651,6 +661,7 @@ export default function MyListsPanel({ onBackToSearch }) {
           {hasActiveFilters && (
             <button
               type="button"
+              title="Restaurar filtros y mostrar todas las canciones"
               onClick={resetFilters}
               className="px-3 py-1.5 rounded-full text-xs font-bold theme-elevated flex items-center gap-1 hover:opacity-100"
               style={{ color: 'var(--accent-primary)' }}
@@ -683,6 +694,7 @@ export default function MyListsPanel({ onBackToSearch }) {
           </p>
           <button
             type="button"
+            title="Ir al buscador musical para descubrir nuevas canciones"
             onClick={onBackToSearch}
             className="theme-btn-primary px-6 py-3 text-xs inline-flex items-center gap-2"
           >
@@ -694,7 +706,8 @@ export default function MyListsPanel({ onBackToSearch }) {
           <p className="text-sm font-bold">Ninguna canción coincide con los filtros seleccionados.</p>
           <button
             type="button"
-            onClick={resetFilters}
+            title="Restaurar filtros y mostrar todas las canciones"
+              onClick={resetFilters}
             className="theme-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" /> Mostrar las {tracks.length} canciones
@@ -781,11 +794,12 @@ export default function MyListsPanel({ onBackToSearch }) {
                         onChange={(e) => setTrkGenreDraft(e.target.value)}
                         className="w-24 px-2.5 py-1.5 rounded-xl text-xs theme-elevated focus:outline-none"
                       />
-                      <button type="submit" className="theme-btn-primary p-1.5 rounded-xl">
+                      <button type="submit" title="Guardar cambios de artista, título, año y género" className="theme-btn-primary p-1.5 rounded-xl">
                         <Check className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
+                        title="Cancelar edición de la canción"
                         onClick={() => setEditingTrackId(null)}
                         className="p-1.5 rounded-xl theme-elevated"
                       >

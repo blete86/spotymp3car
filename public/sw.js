@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sonarsync-v2.5';
+const CACHE_NAME = 'sonarsync-v2.7';
 const COVER_CACHE_NAME = 'sonarsync-covers-http-v1';
 const MAX_CACHED_COVERS = 260;
 

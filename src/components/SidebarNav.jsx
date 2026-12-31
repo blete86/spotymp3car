@@ -88,9 +88,9 @@ export default function SidebarNav({ activeTab, onNavigate }) {
 
   return (
     <aside
-      className={`w-full lg:w-64 ${
-        hasActivePlayer ? 'lg:h-[calc(100vh-5.4rem)]' : 'lg:h-screen'
-      } lg:sticky lg:top-0 shrink-0 flex flex-col justify-between p-4 border-b lg:border-b-0 lg:border-r z-30 transition-all duration-300`}
+      className={`w-full lg:w-64 lg:fixed lg:top-0 lg:left-0 ${
+        hasActivePlayer ? 'lg:bottom-[5.4rem]' : 'lg:bottom-0'
+      } shrink-0 flex flex-col justify-between p-4 border-b lg:border-b-0 lg:border-r z-30 transition-colors duration-300`}
       style={sidebarBgStyle}
     >
       {/* Top Scrollable Navigation & Quick Lists */}
@@ -106,7 +106,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
               <span className="font-extrabold text-lg tracking-tight block leading-none">
                 Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
               </span>
-              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v2.5</span>
+              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v2.7</span>
             </div>
           </div>
 
@@ -130,6 +130,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
             return (
               <button
                 key={id}
+                title={`Abrir sección: ${label}`}
                 onClick={() => onNavigate(id)}
                 className={`px-3.5 py-2.5 rounded-2xl text-xs font-bold flex items-center justify-between gap-2 transition-all shrink-0 ${
                   active
@@ -168,6 +169,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
               {myListsState.lists.slice(0, 4).map((l) => (
                 <button
                   key={l.id}
+                  title={`Abrir tu lista personal "${l.name}"`}
                   onClick={() => {
                     setActiveMyListId(l.id);
                     onNavigate('mylists');
@@ -202,6 +204,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
                 return (
                   <button
                     key={c.id}
+                    title={`Abrir la bandeja JDownloader "${c.name}"`}
                     onClick={() => {
                       setActiveViewCrateId(c.id);
                       onNavigate('crate');
@@ -251,7 +254,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
             <span>{quotaStats.cacheHits} hits</span>
           </div>
           <div className="flex items-center justify-between pt-1.5 border-t border-white/10">
-            <button onClick={refreshJDStatus} className="flex items-center gap-1.5 hover:opacity-100">
+            <button onClick={refreshJDStatus} title="Comprobar conexión local con JDownloader 2 (puerto 9666)" className="flex items-center gap-1.5 hover:opacity-100">
               <span className={`w-2 h-2 rounded-full ${jdOnline ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
               <span>JDownloader {jdOnline ? 'ON' : 'OFF'}</span>
             </button>

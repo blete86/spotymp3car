@@ -38,6 +38,7 @@ class ViewErrorBoundary extends React.Component {
           <p className="text-xs opacity-70 font-mono">{this.state.errorMsg}</p>
           <button
             type="button"
+            title="Restablecer la vista actual y volver al estado limpio"
             onClick={() => {
               this.setState({ hasError: false, errorMsg: '' });
               this.props.onRecover?.();
@@ -157,7 +158,7 @@ function MainShell() {
         {isSidebarLayout ? (
           <>
             <SidebarNav activeTab={activeTab} onNavigate={navigateSection} />
-            <div className="flex-1 min-w-0 pb-10">
+            <div className="flex-1 min-w-0 lg:pl-64 pb-10">
               <div className="lg:hidden flex justify-end px-4 pt-3">
                 <ThemeDropdown />
               </div>

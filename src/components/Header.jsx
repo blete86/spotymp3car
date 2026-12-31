@@ -78,9 +78,9 @@ export default function Header({ activeTab, onNavigate }) {
       }}
     >
       <div
-        className={`max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5 ${
+        className={`max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.6 ${
           isFloating
-            ? 'px-4 sm:px-5 py-2.5 rounded-3xl sm:rounded-full backdrop-blur-2xl border shadow-xl'
+            ? 'px-4 sm:px-5 py-2.6 rounded-3xl sm:rounded-full backdrop-blur-2xl border shadow-xl'
             : 'px-4 sm:px-6 py-3'
         }`}
         style={
@@ -94,7 +94,7 @@ export default function Header({ activeTab, onNavigate }) {
       >
         {/* Brand */}
         <div
-          className="flex items-center gap-2.5 cursor-pointer shrink-0"
+          className="flex items-center gap-2.6 cursor-pointer shrink-0"
           onClick={() => onNavigate('workspace')}
         >
           <AppLogo className="w-9 h-9" />
@@ -103,7 +103,7 @@ export default function Header({ activeTab, onNavigate }) {
               Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full theme-surface opacity-75">
-              v2.5
+              v2.7
             </span>
           </div>
         </div>
@@ -115,6 +115,7 @@ export default function Header({ activeTab, onNavigate }) {
             return (
               <button
                 key={id}
+                title={`Abrir sección: ${label}`}
                 onClick={() => onNavigate(id)}
                 className={`px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 transition-all ${
                   isPoster

@@ -28,6 +28,7 @@ export default function ConfirmModal() {
           </div>
           <button
             type="button"
+            title="Cerrar ventana sin hacer cambios"
             onClick={closeConfirm}
             className="p-1.5 rounded-full theme-surface opacity-70 hover:opacity-100"
           >
@@ -38,6 +39,7 @@ export default function ConfirmModal() {
         <div className="flex items-center justify-end gap-2.5 pt-2">
           <button
             type="button"
+            title="Cancelar operación y conservar los datos"
             onClick={closeConfirm}
             className="px-4 py-2.5 rounded-full text-xs font-bold theme-surface hover:opacity-95"
           >
@@ -45,6 +47,7 @@ export default function ConfirmModal() {
           </button>
           <button
             type="button"
+            title={confirmState.confirmLabel || "Confirmar acción"}
             onClick={handleAccept}
             className={`px-5 py-2.5 rounded-full text-xs font-bold transition ${
               confirmState.danger

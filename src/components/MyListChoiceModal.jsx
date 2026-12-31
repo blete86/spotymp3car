@@ -57,6 +57,7 @@ export default function MyListChoiceModal() {
           </div>
           <button
             type="button"
+            title="Cerrar selector de listas"
             onClick={() => setPendingListPayload(null)}
             className="p-2 rounded-full theme-surface opacity-75 hover:opacity-100"
           >
@@ -77,6 +78,7 @@ export default function MyListChoiceModal() {
               >
                 <button
                   type="button"
+                  title={`Guardar canciones en la lista "${lst.name}"`}
                   onClick={() => handleChoose(lst.id)}
                   className="flex-1 text-left min-w-0"
                 >
@@ -108,6 +110,7 @@ export default function MyListChoiceModal() {
                   )}
                   <button
                     type="button"
+                    title={`Añadir a "${lst.name}"`}
                     onClick={() => handleChoose(lst.id)}
                     className="theme-btn-primary px-3.5 py-2 text-xs flex items-center gap-1"
                   >
@@ -137,6 +140,7 @@ export default function MyListChoiceModal() {
             />
             <button
               type="submit"
+              title="Crear nueva lista personal y guardar las canciones en ella"
               disabled={!newName.trim()}
               className="theme-btn-primary px-4 py-2.5 text-xs flex items-center gap-1.5 shrink-0"
             >

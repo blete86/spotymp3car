@@ -91,6 +91,7 @@ export default function LockScreen() {
 
           <button
             type="submit"
+            title="Verificar clave maestra y desbloquear SonarSync"
             disabled={loading}
             className="theme-btn-primary w-full py-3.5 rounded-xl flex items-center justify-center gap-2 text-sm shadow-lg"
           >

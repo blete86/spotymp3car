@@ -63,6 +63,7 @@ export default function CrateChoiceModal() {
           </div>
           <button
             type="button"
+            title="Cerrar selector de bandeja"
             onClick={() => setPendingCratePackage(null)}
             className="p-2 rounded-full theme-surface opacity-75 hover:opacity-100"
           >
@@ -87,6 +88,7 @@ export default function CrateChoiceModal() {
               >
                 <button
                   type="button"
+                  title={`Enviar paquete a la bandeja "${c.name}"`}
                   onClick={() => chooseCrate(c.id)}
                   className="flex-1 text-left min-w-0"
                 >
@@ -119,6 +121,7 @@ export default function CrateChoiceModal() {
                   )}
                   <button
                     type="button"
+                    title={`Guardar en "${c.name}"`}
                     onClick={() => chooseCrate(c.id)}
                     className="theme-btn-primary px-3.5 py-2 text-xs flex items-center gap-1"
                   >
@@ -148,6 +151,7 @@ export default function CrateChoiceModal() {
             />
             <button
               type="submit"
+              title="Crear nueva bandeja y guardar las canciones en ella"
               disabled={!newName.trim()}
               className="theme-btn-primary px-4 py-2.5 text-xs flex items-center gap-1.5 shrink-0"
             >

@@ -312,6 +312,7 @@ export default function SettingsPanel() {
             return (
               <div
                 key={w.id}
+                title={`Aplicar fondo fotográfico: ${w.name}`}
                 onClick={() => setWallpaper(w.id)}
                 role="button"
                 tabIndex={0}
@@ -389,6 +390,7 @@ export default function SettingsPanel() {
           {activeColorCfg.presetId && activeColorCfg.presetId !== 'default' && (
             <button
               type="button"
+              title="Restaurar los colores predeterminados originales de este tema"
               onClick={resetCurrentThemeColors}
               className="px-3.5 py-2 rounded-full text-xs font-bold theme-elevated flex items-center gap-1.5"
             >
@@ -404,6 +406,7 @@ export default function SettingsPanel() {
               <button
                 key={p.id}
                 type="button"
+                title={`Aplicar combinación de color: ${p.name}`}
                 onClick={() => updateCurrentThemeColors({ presetId: p.id })}
                 className={`flex items-center gap-2.5 p-2.5 rounded-2xl text-left transition border ${
                   active ? 'theme-elevated ring-1' : 'hover:bg-white/5'
@@ -498,6 +501,7 @@ export default function SettingsPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              title="Sincronizar inmediatamente tus listas, bandejas y ajustes con IndexedDB y Cloudflare KV"
               onClick={() => syncNow({ silent: false })}
               disabled={syncStatus === 'syncing'}
               className="px-4 py-2 rounded-full text-xs font-bold theme-elevated flex items-center gap-1.5 hover:scale-105 transition"
@@ -524,6 +528,7 @@ export default function SettingsPanel() {
             ) : (
               <button
                 type="button"
+                title="Solicitar al navegador blindaje permanente para que no borre tus datos locales de IndexedDB"
                 onClick={enablePersistentStorage}
                 className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-md"
               >
@@ -571,6 +576,7 @@ export default function SettingsPanel() {
                 onConfirm: cleanTemporaryData
               })
             }
+            title="Eliminar cachés antiguas y búsquedas temporales conservando tus listas, bandejas y claves"
             className="px-4 py-2.5 rounded-full text-xs font-bold theme-elevated hover:opacity-95 flex items-center gap-1.5"
           >
             <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
@@ -580,6 +586,7 @@ export default function SettingsPanel() {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
+              title="Descargar una copia de seguridad completa en formato .JSON con tus listas, bandejas, temas y ajustes"
               onClick={exportFullBackupJson}
               className="theme-btn-primary px-4 py-2.5 text-xs flex items-center gap-1.5 shadow-md"
             >
@@ -667,6 +674,7 @@ export default function SettingsPanel() {
             </div>
             <button
               type="button"
+              title="Comprobar ahora si JDownloader 2 está abierto y escuchando en 127.0.0.1:9666"
               onClick={refreshJDStatus}
               className="px-3.5 py-2 rounded-full text-xs font-semibold theme-surface flex items-center gap-1.5"
             >
@@ -733,6 +741,7 @@ export default function SettingsPanel() {
               />
               <button
                 type="button"
+                title="Guardar la URL del Cloudflare Worker y sincronizar el inventario de claves API"
                 onClick={handleSaveWorker}
                 className="theme-btn-primary px-4 py-2.5 text-xs flex items-center gap-1.5"
               >
@@ -755,6 +764,7 @@ export default function SettingsPanel() {
               />
               <button
                 type="button"
+                title="Añadir esta clave de YouTube Data API v3 a la rotación automática local"
                 onClick={handleAddYtKey}
                 className="px-4 py-2 rounded-full text-xs font-semibold theme-elevated flex items-center gap-1"
               >
@@ -780,6 +790,7 @@ export default function SettingsPanel() {
                             }))
                         })
                       }
+                      title={`Quitar la clave local WEB#${idx + 1} de este navegador`}
                       className="text-red-400 hover:opacity-80"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -804,6 +815,7 @@ export default function SettingsPanel() {
               />
               <button
                 type="button"
+                title="Añadir servidor Piped adicional de respaldo"
                 onClick={handleAddPiped}
                 className="px-4 py-2 rounded-full text-xs font-semibold theme-elevated flex items-center gap-1"
               >

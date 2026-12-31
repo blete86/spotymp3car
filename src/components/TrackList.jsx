@@ -20,7 +20,9 @@ import {
   AlertTriangle,
   User,
   ArrowUpDown,
-  RotateCcw
+  RotateCcw,
+  SlidersHorizontal,
+  X
 } from 'lucide-react';
 import { useApp, isNoisyBonusTrack } from '../context/AppContext';
 import { getThemeMeta } from '../utils/themes';
@@ -67,6 +69,8 @@ export default function TrackList() {
   const [tlYearFilter, setTlYearFilter] = useState('all');
   const [tlGenreFilter, setTlGenreFilter] = useState('all');
   const [tlSortBy, setTlSortBy] = useState('default'); // 'default' | 'year-desc' | 'year-asc' | 'genre-asc' | 'title-asc'
+  const [showFilterBar, setShowFilterBar] = useState(false);
+  const [showTruncatedDetail, setShowTruncatedDetail] = useState(false);
   const [enrichingMeta, setEnrichingMeta] = useState(false);
 
   useEffect(() => {
@@ -74,6 +78,7 @@ export default function TrackList() {
     setTlYearFilter('all');
     setTlGenreFilter('all');
     setTlSortBy('default');
+    setShowTruncatedDetail(false);
   }, [currentCollection?.id]);
   const pauseRef = useRef(false);
   const tracks = currentCollection?.tracks || [];
@@ -84,7 +89,7 @@ export default function TrackList() {
     const gSet = new Set();
     let missing = 0;
     for (const t of tracks) {
-      if (!t.year || !t.genre) missing += 1;
+      if (!t.metaChecked && (!t.year || !t.genre)) missing += 1;
       if (t.artist) {
         String(t.artist)
           .split(',')
@@ -174,7 +179,7 @@ export default function TrackList() {
     if (!missing.length) return;
     setEnrichingMeta(true);
     try {
-      const BATCH = 20;
+      const BATCH = 8;
       for (let i = 0; i < missing.length; i += BATCH) {
         const slice = missing.slice(i, i + BATCH).map((t) => ({
           id: t.id,
@@ -190,8 +195,10 @@ export default function TrackList() {
         const byNorm = {};
         for (const item of slice) {
           if (metaMap[item.id]) {
-            byNorm[`${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`] =
-              metaMap[item.id];
+            byNorm[`${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`] = {
+              ...(metaMap[item.id] || {}),
+              checked: true
+            };
           }
         }
         if (Object.keys(byNorm).length > 0) {
@@ -634,10 +641,48 @@ export default function TrackList() {
                   )
                 )}
 
-                <p className="text-xs opacity-65 pt-0.5">
-                  {selectedTracks.length} de {tracks.length} canciones seleccionadas •{' '}
-                  {matchedSelectedTracks.length} con URL de YouTube lista
-                </p>
+                <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                  <p className="text-xs opacity-65">
+                    {selectedTracks.length} de {tracks.length} canciones seleccionadas •{' '}
+                    {matchedSelectedTracks.length} con URL de YouTube lista
+                  </p>
+
+                  {currentCollection.truncatedNote && (
+                    <div className="relative inline-flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => setShowTruncatedDetail((v) => !v)}
+                        title="Ver aviso sobre el límite público de 100 pistas en Spotify"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-bold transition-all active:scale-95"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{showTruncatedDetail ? 'Ocultar' : 'Ver más'}</span>
+                      </button>
+
+                      {showTruncatedDetail && (
+                        <div
+                          style={{ transformOrigin: 'top left' }}
+                          className="absolute left-0 top-full mt-2 w-72 sm:w-96 p-3.5 rounded-2xl bg-neutral-950/95 backdrop-blur-xl border border-amber-500/40 text-amber-200 text-xs leading-relaxed shadow-2xl z-30 animate-menu-origin"
+                        >
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="flex items-start gap-2">
+                              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                              <span>{currentCollection.truncatedNote}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowTruncatedDetail(false)}
+                              title="Cerrar aviso"
+                              className="p-1 rounded-full hover:bg-white/10 text-amber-300/80 hover:text-amber-200 shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -650,6 +695,7 @@ export default function TrackList() {
               type="button"
               onClick={handlePlayAllSelected}
               disabled={!selectedTracks.length}
+              title="Reproducir todas las canciones seleccionadas en el reproductor"
               className="px-4 py-3 rounded-full text-xs font-bold theme-elevated hover:scale-[1.02] flex items-center gap-1.5 transition"
             >
               <Play className="w-4 h-4 fill-current" style={{ color: 'var(--accent-primary)' }} />
@@ -661,6 +707,7 @@ export default function TrackList() {
                 type="button"
                 onClick={() => runSmartMatch(true)}
                 disabled={!selectedTracks.length}
+                title="Buscar automáticamente los enlaces de audio/vídeo en YouTube para las pistas seleccionadas"
                 className="theme-btn-primary px-5 py-3 text-xs sm:text-sm flex items-center gap-2 shadow-xl"
               >
                 <Sparkles className="w-4 h-4" />
@@ -691,6 +738,7 @@ export default function TrackList() {
                     pauseRef.current = !pauseRef.current;
                     setPaused(pauseRef.current);
                   }}
+                  title={paused ? 'Reanudar búsqueda de enlaces en YouTube' : 'Pausar temporalmente la búsqueda de enlaces'}
                   className="px-3 py-2.5 rounded-full text-xs font-bold theme-surface flex items-center gap-1"
                 >
                   {paused ? (
@@ -712,6 +760,7 @@ export default function TrackList() {
               type="button"
               onClick={handleSaveToMyLists}
               disabled={!selectedTracks.length}
+              title="Guardar las canciones seleccionadas en una de tus listas personales (Mis Listas)"
               className="px-4 py-2.5 rounded-full text-xs font-bold theme-surface hover:opacity-100 opacity-90 flex items-center gap-1.5 transition"
             >
               <ListPlus className="w-4 h-4" style={{ color: 'var(--accent-secondary)' }} />
@@ -722,6 +771,7 @@ export default function TrackList() {
               type="button"
               onClick={handleAddToCrate}
               disabled={matchingActive || !selectedTracks.length}
+              title="Enviar las canciones seleccionadas a una Bandeja JDownloader para descargar"
               className="px-4 py-2.5 rounded-full text-xs font-bold theme-elevated hover:scale-[1.02] disabled:opacity-40 flex items-center gap-1.5 transition"
             >
               <PackagePlus className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
@@ -731,12 +781,7 @@ export default function TrackList() {
         </div>
       </div>
 
-      {currentCollection.truncatedNote && (
-        <div className="flex items-center gap-2.5 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{currentCollection.truncatedNote}</span>
-        </div>
-      )}
+
 
       {/* ACTION RIBBON */}
       <div className="flex flex-wrap items-center justify-between gap-3 py-1">
@@ -744,6 +789,11 @@ export default function TrackList() {
           <button
             type="button"
             onClick={toggleAll}
+            title={
+              tracks.every((t) => t.selected)
+                ? 'Desmarcar todas las canciones de la lista'
+                : 'Seleccionar todas las canciones de la lista'
+            }
             className="px-3.5 py-2 rounded-full text-xs font-semibold theme-surface flex items-center gap-1.5"
           >
             {tracks.every((t) => t.selected) ? (
@@ -757,6 +807,7 @@ export default function TrackList() {
           <button
             type="button"
             onClick={toggleCleanStudioFilter}
+            title="Desmarca automáticamente pistas en vivo, comentarios o versiones extra para dejar la edición limpia de estudio"
             className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 transition ${
               config.cleanStudioFilter ? 'theme-elevated' : 'theme-surface opacity-70 hover:opacity-100'
             }`}
@@ -764,6 +815,40 @@ export default function TrackList() {
             <Filter className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
             <span>Edición Limpia CD</span>
           </button>
+
+          {/* ICON-ONLY FILTER & SORT TOGGLE BUTTON (Right next to Edición Limpia CD!) */}
+          {tracks.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setShowFilterBar((s) => !s)}
+              title={
+                showFilterBar
+                  ? 'Ocultar barra de filtros y ordenación (Artista, Año, Género)'
+                  : 'Mostrar filtros y ordenación por Artista, Año y Género'
+              }
+              aria-label="Mostrar u ocultar filtros"
+              className={`relative p-2.5 rounded-full transition-all active:scale-95 ${
+                showFilterBar || hasTlFilters
+                  ? 'theme-btn-primary animate-elastic shadow-md'
+                  : 'theme-surface opacity-80 hover:opacity-100'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              {hasTlFilters && !showFilterBar && (
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-black" />
+              )}
+            </button>
+          )}
+
+          {missingMetaCount > 0 && !showFilterBar && (
+            <span
+              className="px-2.5 py-1.5 rounded-full text-[10px] font-mono theme-surface flex items-center gap-1.5 opacity-75"
+              title="Completando automáticamente Año y Género en segundo plano sin ralentizar la carga"
+            >
+              <Loader2 className="w-3 h-3 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+              <span>Año/Género {tracks.length - missingMetaCount}/{tracks.length}</span>
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -771,6 +856,7 @@ export default function TrackList() {
             type="button"
             onClick={handleDirectCNL2}
             disabled={matchingActive || !selectedTracks.length}
+            title="Enviar enlaces directamente a JDownloader 2 abierto en este equipo (puerto local 9666)"
             className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
           >
             <Send className="w-3.5 h-3.5" />
@@ -782,6 +868,7 @@ export default function TrackList() {
               type="button"
               onClick={handleDownloadContainer}
               disabled={matchingActive || !selectedTracks.length}
+              title={`Descargar archivo contenedor .${containerFormat} listo para importar en JDownloader 2`}
               className="px-3.5 py-2 text-xs font-semibold hover:bg-white/5 disabled:opacity-40 flex items-center gap-1.5"
             >
               <FileDown className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
@@ -790,7 +877,8 @@ export default function TrackList() {
             <select
               value={containerFormat}
               onChange={(e) => setContainerFormat(e.target.value)}
-              className="px-2 py-2 text-[11px] font-mono bg-transparent focus:outline-none border-l"
+              title="Elegir formato del archivo contenedor para JDownloader (.crawljob o .rsdf)"
+              className="px-2 py-2 text-[11px] font-mono bg-transparent focus:outline-none border-l cursor-pointer"
               style={{ borderColor: 'var(--border-color)' }}
             >
               <option value="crawljob" className="bg-neutral-900 text-white">.crawljob (FolderWatch)</option>
@@ -802,6 +890,7 @@ export default function TrackList() {
             type="button"
             onClick={handleCopyLinks}
             disabled={matchingActive || !selectedTracks.length}
+            title="Copiar todas las URLs de YouTube seleccionadas al portapapeles"
             className="px-3.5 py-2 rounded-full text-xs font-semibold theme-surface hover:opacity-95 disabled:opacity-40 flex items-center gap-1.5"
           >
             <Copy className="w-3.5 h-3.5" />
@@ -810,9 +899,9 @@ export default function TrackList() {
         </div>
       </div>
 
-      {/* FILTER & SORT BAR BY ARTIST, YEAR & GENRE IN TRACKLIST */}
-      {tracks.length > 1 && (
-        <div className="p-3 rounded-2xl theme-surface flex flex-wrap items-center justify-between gap-2.5 text-xs">
+      {/* COLLAPSIBLE FILTER & SORT BAR BY ARTIST, YEAR & GENRE IN TRACKLIST */}
+      {tracks.length > 1 && showFilterBar && (
+        <div className="p-3 rounded-2xl theme-surface flex flex-wrap items-center justify-between gap-2.5 text-xs animate-reveal">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold opacity-75 flex items-center gap-1">
               <Filter className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
@@ -823,6 +912,7 @@ export default function TrackList() {
               <select
                 value={tlArtistFilter}
                 onChange={(e) => setTlArtistFilter(e.target.value)}
+                title="Filtrar canciones por artista" 
                 className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated focus:outline-none cursor-pointer max-w-[165px]"
               >
                 <option value="all" className="bg-neutral-900 text-white">
@@ -839,6 +929,7 @@ export default function TrackList() {
             <select
               value={tlYearFilter}
               onChange={(e) => setTlYearFilter(e.target.value)}
+              title="Filtrar canciones por año de lanzamiento" 
               className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated focus:outline-none cursor-pointer"
             >
               <option value="all" className="bg-neutral-900 text-white">
@@ -854,6 +945,7 @@ export default function TrackList() {
             <select
               value={tlGenreFilter}
               onChange={(e) => setTlGenreFilter(e.target.value)}
+              title="Filtrar canciones por género musical" 
               className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated focus:outline-none cursor-pointer max-w-[165px]"
             >
               <option value="all" className="bg-neutral-900 text-white">
@@ -871,6 +963,7 @@ export default function TrackList() {
               <select
                 value={tlSortBy}
                 onChange={(e) => setTlSortBy(e.target.value)}
+                title="Ordenar listado de canciones" 
                 className="bg-transparent font-semibold focus:outline-none cursor-pointer"
               >
                 <option value="default" className="bg-neutral-900 text-white">Orden original</option>
@@ -890,31 +983,24 @@ export default function TrackList() {
                   setTlGenreFilter('all');
                   setTlSortBy('default');
                 }}
-                className="px-3 py-1.5 rounded-full font-bold theme-elevated flex items-center gap-1"
+                title="Restaurar filtros y orden original"
+                aria-label="Restaurar filtros"
+                className="p-2 rounded-full theme-elevated hover:scale-110 active:scale-95 transition flex items-center justify-center animate-elastic"
                 style={{ color: 'var(--accent-primary)' }}
               >
-                <RotateCcw className="w-3 h-3" /> Reset
+                <RotateCcw className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
           {missingMetaCount > 0 && (
-            <button
-              type="button"
-              onClick={handleForceEnrichMeta}
-              disabled={enrichingMeta}
-              className="px-3 py-1.5 rounded-full font-semibold theme-elevated flex items-center gap-1.5 opacity-85 hover:opacity-100"
-              title="Completar Año y Género desde los catálogos musicales"
+            <span
+              className="px-3 py-1.5 rounded-full text-[11px] font-mono theme-elevated flex items-center gap-1.5 opacity-80"
+              title="Completando automáticamente Año y Género en segundo plano sin ralentizar la app"
             >
-              {enrichingMeta ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-              )}
-              <span>
-                {enrichingMeta ? 'Obteniendo Año/Género…' : `Completar Año/Género (${missingMetaCount})`}
-              </span>
-            </button>
+              <Loader2 className="w-3 h-3 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+              <span>2º plano Año/Género ({tracks.length - missingMetaCount}/{tracks.length})</span>
+            </span>
           )}
         </div>
       )}
@@ -1126,6 +1212,7 @@ export default function TrackList() {
                       <button
                         type="button"
                         onClick={() => setOpenAltId(openAltId === trk.id ? null : trk.id)}
+                        title="Ver y elegir otros vídeos alternativos encontrados en YouTube para esta pista"
                         className="px-2.5 py-1.5 rounded-full theme-surface text-[11px] font-mono flex items-center gap-1"
                       >
                         <span>Top {trk.alternatives.length + 1}</span>
@@ -1150,6 +1237,7 @@ export default function TrackList() {
                   <button
                     key={alt.videoId}
                     type="button"
+                    title={`Usar esta versión de YouTube: ${alt.title}`}
                     onClick={() => handleSwapAlternative(trk.id, alt)}
                     className={`w-full flex items-center justify-between gap-2 p-2 rounded-xl text-left transition ${
                       alt.videoId === trk.ytMatch?.videoId ? 'theme-elevated' : 'hover:bg-white/5'

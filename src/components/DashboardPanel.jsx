@@ -60,6 +60,7 @@ function MagneticWrappedButton({ onClick }) {
     <button
       ref={btnRef}
       type="button"
+      title="Lanzar presentación interactiva a pantalla completa con tu resumen musical SonarSync Wrapped"
       onClick={onClick}
       onMouseMove={handleMove}
       onMouseLeave={() => setOffset({ x: 0, y: 0 })}
@@ -188,7 +189,8 @@ export default function DashboardPanel({ onNavigate }) {
           </div>
 
           <div className="shrink-0">
-            <MagneticWrappedButton onClick={() => setWrappedOpen(true)} />
+            <MagneticWrappedButton title="Abrir tu historia animada SonarSync Wrapped"
+          onClick={() => setWrappedOpen(true)} />
           </div>
         </div>
       </section>
@@ -258,6 +260,7 @@ export default function DashboardPanel({ onNavigate }) {
               <button
                 key={id}
                 type="button"
+                title={`Ver panel: ${label}`}
                 onClick={() => setSubTab(id)}
                 className={`px-4 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all ${
                   active ? 'theme-btn-primary animate-elastic shadow-md' : 'opacity-75 hover:opacity-100'
@@ -272,6 +275,7 @@ export default function DashboardPanel({ onNavigate }) {
 
         <button
           type="button"
+          title="Abrir tu historia animada SonarSync Wrapped"
           onClick={() => setWrappedOpen(true)}
           className="px-4 py-2 rounded-full text-xs font-bold theme-elevated flex items-center gap-1.5 hover:scale-105 transition"
           style={{ color: 'var(--accent-primary)' }}

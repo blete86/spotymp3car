@@ -222,7 +222,13 @@ export function AppProvider({ children }) {
     (artist = '', title = '') => {
       if (!title) return null;
       const k = `${String(artist || '').trim().toLowerCase()}::${String(title || '').trim().toLowerCase()}`;
-      return trackMetaCache[k] || null;
+      const entry = trackMetaCache[k];
+      if (!entry) return null;
+      const year = entry.y ?? entry.year ?? '';
+      const genre = entry.g ?? entry.genre ?? '';
+      const cover = entry.c ?? entry.cover ?? '';
+      const checked = Boolean(entry.d || entry.checked || (year && genre));
+      return { year, genre, cover, checked };
     },
     [trackMetaCache]
   );
@@ -1092,7 +1098,7 @@ export function AppProvider({ children }) {
 
         const backupPayload = {
           app: 'SonarSync',
-          version: '2.5',
+          version: '2.7',
           theme,
           themeModesMap,
           themeWallpapersMap: lightThemeWalls,
@@ -1382,44 +1388,62 @@ export function AppProvider({ children }) {
     []
   );
 
-  // Propagate Year & Genre metadata across persistent `trackMetaCache`, Descubrir (`currentCollection`), Mis Listas & Reproducción!
+  // Propagate Year & Genre metadata across ultra-compact `trackMetaCache` ({ y, g, c, d }), Descubrir, Mis Listas & Reproducción!
   const propagateTrackMetadata = useCallback((metaByTrackKey = {}) => {
     const entries = Object.entries(metaByTrackKey);
     if (!entries.length) return;
 
-    // 1. Persist in `trackMetaCache` (capped at 1500 songs ~95 KB)
+    // 1. Persist in ultra-compact `trackMetaCache` (omits empty fields, capped at 2500 songs ~125 KB max!)
     setTrackMetaCache((prev) => {
       const next = { ...prev };
       for (const [k, info] of entries) {
         if (!info) continue;
         const old = next[k] || {};
-        next[k] = {
-          year: info.year || old.year || '',
-          genre: info.genre || old.genre || '',
-          cover: info.cover || old.cover || ''
-        };
+        const y = info.year || old.y || old.year || '';
+        const g = info.genre || old.g || old.genre || '';
+        const c = info.cover || old.c || old.cover || '';
+        const d = info.checked || old.d || (y && g) ? 1 : 0;
+        const compact = {};
+        if (y) compact.y = y;
+        if (g) compact.g = g;
+        if (c) compact.c = c;
+        if (d) compact.d = 1;
+        next[k] = compact;
       }
       const keys = Object.keys(next);
-      if (keys.length > 1500) {
-        for (const dk of keys.slice(0, keys.length - 1500)) delete next[dk];
+      if (keys.length > 2500) {
+        for (const dk of keys.slice(0, keys.length - 2500)) delete next[dk];
       }
       return next;
     });
 
-    // 2. Update active `currentCollection` in Descubrir
+    // 2. Update active `currentCollection` in Descubrir (including marking `metaChecked: true` so checked songs never loop!)
     setCurrentCollection((prev) => {
       if (!prev?.tracks?.length) return prev;
       let hit = false;
       const nextTracks = prev.tracks.map((t) => {
         const k = `${(t.artist || '').trim().toLowerCase()}::${(t.title || '').trim().toLowerCase()}`;
         const info = metaByTrackKey[k];
-        if (info && ((!t.year && info.year) || (!t.genre && info.genre) || (!t.cover && info.cover))) {
+        if (!info) return t;
+        const nextY = t.year || info.year || '';
+        const nextG = t.genre || info.genre || '';
+        const nextC = info.cover || t.cover || '';
+        const nextChecked = Boolean(t.metaChecked || info.checked || (nextY && nextG));
+        if (
+          nextY !== (t.year || '') ||
+          nextG !== (t.genre || '') ||
+          nextC !== (t.cover || '') ||
+          nextChecked !== Boolean(t.metaChecked) ||
+          t.needsCoverHydration
+        ) {
           hit = true;
           return {
             ...t,
-            year: t.year || info.year || '',
-            genre: t.genre || info.genre || '',
-            cover: info.cover || t.cover || ''
+            year: nextY,
+            genre: nextG,
+            cover: nextC,
+            metaChecked: nextChecked,
+            needsCoverHydration: !nextChecked
           };
         }
         return t;
@@ -1449,14 +1473,15 @@ export function AppProvider({ children }) {
         const nextTracks = lst.tracks.map((t) => {
           const k = `${(t.artist || '').trim().toLowerCase()}::${(t.title || '').trim().toLowerCase()}`;
           const info = metaByTrackKey[k];
-          if (info && ((!t.year && info.year) || (!t.genre && info.genre) || (!t.cover && info.cover))) {
+          if (info && (!t.metaChecked || (!t.year && info.year) || (!t.genre && info.genre) || (!t.cover && info.cover))) {
             changed = true;
             lChanged = true;
             return {
               ...t,
               year: t.year || info.year || '',
               genre: t.genre || info.genre || '',
-              cover: t.cover || info.cover || ''
+              cover: t.cover || info.cover || '',
+              metaChecked: Boolean(t.metaChecked || info.checked)
             };
           }
           return t;
@@ -1472,13 +1497,14 @@ export function AppProvider({ children }) {
       const nextQ = prev.queue.map((t) => {
         const k = `${(t.artist || '').trim().toLowerCase()}::${(t.title || '').trim().toLowerCase()}`;
         const info = metaByTrackKey[k];
-        if (info && ((!t.year && info.year) || (!t.genre && info.genre) || (!t.cover && info.cover))) {
+        if (info && (!t.metaChecked || (!t.year && info.year) || (!t.genre && info.genre) || (!t.cover && info.cover))) {
           changed = true;
           return {
             ...t,
             year: t.year || info.year || '',
             genre: t.genre || info.genre || '',
-            cover: t.cover || info.cover || ''
+            cover: t.cover || info.cover || '',
+            metaChecked: Boolean(t.metaChecked || info.checked)
           };
         }
         return t;
@@ -1789,8 +1815,9 @@ export function AppProvider({ children }) {
               if (idx >= 0) {
                 merged[idx] = {
                   ...prevTrk,
-                  year: prevTrk.year || raw.year || cachedMeta?.year || '',
-                  genre: prevTrk.genre || raw.genre || cachedMeta?.genre || '',
+                  year: prevTrk.year || raw.year || cachedMeta?.y || cachedMeta?.year || '',
+                  genre: prevTrk.genre || raw.genre || cachedMeta?.g || cachedMeta?.genre || '',
+                  metaChecked: Boolean(prevTrk.metaChecked || raw.metaChecked || cachedMeta?.d),
                   cover: prevTrk.cover || raw.cover || '',
                   url: prevTrk.url || finalUrl,
                   videoId: prevTrk.videoId || finalVid,
@@ -1803,8 +1830,9 @@ export function AppProvider({ children }) {
                 title: raw.title || 'Canción',
                 artist: raw.artist || '',
                 album: raw.album || '',
-                year: raw.year || cachedMeta?.year || '',
-                genre: raw.genre || cachedMeta?.genre || '',
+                year: raw.year || cachedMeta?.y || cachedMeta?.year || '',
+                genre: raw.genre || cachedMeta?.g || cachedMeta?.genre || '',
+                metaChecked: Boolean(raw.metaChecked || cachedMeta?.d),
                 cover: raw.cover || '',
                 durationMs: raw.durationMs || 0,
                 url: finalUrl,
@@ -2170,7 +2198,7 @@ export function AppProvider({ children }) {
   const exportFullBackupJson = useCallback(() => {
     const payload = {
       app: 'SonarSync',
-      version: '2.5',
+      version: '2.7',
       exportedAt: new Date().toISOString(),
       theme,
       themeModesMap,

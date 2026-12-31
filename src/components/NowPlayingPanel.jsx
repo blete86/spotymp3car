@@ -40,14 +40,14 @@ export default function NowPlayingPanel({ onBackToSearch }) {
 
   // Auto-enrich Year & Genre silently in background for active Reproducción queue
   useEffect(() => {
-    const missing = queue.filter((t) => !t.year || !t.genre);
+    const missing = queue.filter((t) => !t.metaChecked && (!t.year || !t.genre));
     if (!missing.length) return;
     let cancelled = false;
 
     (async () => {
-      for (let i = 0; i < missing.length; i += 20) {
+      for (let i = 0; i < missing.length; i += 8) {
         if (cancelled) break;
-        const slice = missing.slice(i, i + 20).map((t, idx) => ({
+        const slice = missing.slice(i, i + 8).map((t, idx) => ({
           id: t.id || `np-${i + idx}`,
           spotifyTrackId: t.spotifyTrackId || '',
           title: t.title,
@@ -62,10 +62,10 @@ export default function NowPlayingPanel({ onBackToSearch }) {
           const metaMap = res.meta || {};
           const byNorm = {};
           for (const item of slice) {
-            if (metaMap[item.id]) {
-              byNorm[`${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`] =
-                metaMap[item.id];
-            }
+            byNorm[`${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`] = {
+              ...(metaMap[item.id] || {}),
+              checked: true
+            };
           }
           if (Object.keys(byNorm).length > 0) propagateTrackMetadata(byNorm);
         } catch {
@@ -120,6 +120,7 @@ export default function NowPlayingPanel({ onBackToSearch }) {
         </p>
         <button
           type="button"
+          title="Ir al buscador musical para iniciar una reproducción"
           onClick={onBackToSearch}
           className="theme-btn-primary px-6 py-3 text-xs inline-flex items-center gap-2"
         >
@@ -223,6 +224,7 @@ export default function NowPlayingPanel({ onBackToSearch }) {
           {!isLiveDeckActive ? (
             <button
               type="button"
+              title="Reanudar la reproducción exactamente desde la pista actual"
               onClick={() => resumePlaybackSession(activeIdx)}
               className="theme-btn-primary px-6 py-3.5 text-xs sm:text-sm flex items-center gap-2 shadow-xl"
             >
@@ -232,6 +234,7 @@ export default function NowPlayingPanel({ onBackToSearch }) {
           ) : (
             <button
               type="button"
+              title="Detener audio y ocultar barra inferior conservando toda esta cola aquí"
               onClick={stopPlayback}
               className="px-5 py-3 rounded-full text-xs font-bold bg-red-500/15 text-red-400 hover:bg-red-500 hover:text-white flex items-center gap-2 transition"
             >
@@ -242,6 +245,7 @@ export default function NowPlayingPanel({ onBackToSearch }) {
 
           <button
             type="button"
+            title="Guardar toda esta cola de reproducción en una lista de Mis Listas"
             onClick={handleSaveQueueToMyList}
             className="px-4 py-3 rounded-full text-xs font-bold theme-surface hover:opacity-100 opacity-90 flex items-center gap-1.5"
           >
@@ -251,6 +255,7 @@ export default function NowPlayingPanel({ onBackToSearch }) {
 
           <button
             type="button"
+            title="Enviar las canciones de esta cola a una Bandeja JDownloader"
             onClick={handleSendQueueToCrate}
             className="px-4 py-3 rounded-full text-xs font-bold theme-elevated flex items-center gap-1.5"
           >
@@ -286,6 +291,7 @@ export default function NowPlayingPanel({ onBackToSearch }) {
           <button
             key={tab.id}
             type="button"
+            title={`Cambiar vista a: ${tab.label}`}
             onClick={() => setViewMode(tab.id)}
             className={`px-4 py-2 rounded-full text-xs font-bold transition-all ${
               viewMode === tab.id

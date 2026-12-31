@@ -207,10 +207,13 @@ export default function SearchBar() {
     }
   }, [workspaceResetTick]);
 
-  // Instant render with shared cover first, then progressive background cover hydration + lightweight URL-string cache!
+  // Subrequest-Safe Background Micro-Batch Hydrator (BATCH = 8 -> stays strictly under Cloudflare's 50-subrequest limit!)
+  // Runs quietly in the background, saves results into ultra-compact `trackMetaCache`, and NEVER loops infinitely or throws errors!
   useEffect(() => {
     if (!currentCollection?.tracks?.length) return;
-    const pendingTracks = currentCollection.tracks.filter((t) => t.needsCoverHydration);
+    const pendingTracks = currentCollection.tracks.filter(
+      (t) => !t.metaChecked && (t.needsCoverHydration || !t.year || !t.genre)
+    );
     if (!pendingTracks.length) return;
 
     let cancelled = false;
@@ -221,95 +224,128 @@ export default function SearchBar() {
         ? `sp:${t.spotifyTrackId}`
         : `q:${(t.artist || '').toLowerCase().trim()}::${(t.title || '').toLowerCase().trim()}`;
 
-    // 1. Apply any already-known cover URLs from lightweight local URL dictionary in 0ms!
-    const instantHits = {};
+    // 1. Synchronous 0ms pass from local caches (`trackMetaCache` & `coverUrlCache`)
+    const instantMetaUpdates = {};
     const networkNeeded = [];
+
     for (const t of pendingTracks) {
       const ck = makeCacheKey(t);
-      if (coverUrlCache[ck]) {
-        instantHits[t.id] = coverUrlCache[ck];
-        if (!t.year || !t.genre) {
-          networkNeeded.push(t);
-        }
-      } else {
+      const cachedMeta = lookupCachedTrackMeta(t.artist, t.title);
+      const cachedCov = coverUrlCache[ck] || cachedMeta?.cover || '';
+      const y = t.year || cachedMeta?.year || '';
+      const g = t.genre || cachedMeta?.genre || '';
+      const done = Boolean(cachedMeta?.checked || (y && g));
+
+      if (cachedCov || y || g || done) {
+        instantMetaUpdates[t.id] = {
+          cover: cachedCov,
+          year: y,
+          genre: g,
+          metaChecked: done,
+          needsCoverHydration: !done
+        };
+      }
+      if (!done) {
         networkNeeded.push(t);
       }
     }
 
-    if (Object.keys(instantHits).length > 0) {
+    if (Object.keys(instantMetaUpdates).length > 0) {
       setCurrentCollection((prev) => {
         if (!prev || prev.id !== colId) return prev;
         return {
           ...prev,
-          tracks: prev.tracks.map((trk) =>
-            instantHits[trk.id]
-              ? { ...trk, cover: instantHits[trk.id], needsCoverHydration: Boolean(!trk.year || !trk.genre) }
-              : trk
-          )
+          tracks: prev.tracks.map((trk) => {
+            const hit = instantMetaUpdates[trk.id];
+            if (!hit) return trk;
+            return {
+              ...trk,
+              cover: hit.cover || trk.cover,
+              year: trk.year || hit.year || '',
+              genre: trk.genre || hit.genre || '',
+              metaChecked: hit.metaChecked,
+              needsCoverHydration: hit.needsCoverHydration
+            };
+          })
         };
       });
     }
 
     if (!networkNeeded.length) return;
 
-    // 2. Fetch remaining song covers smoothly in background batches without blocking initial load!
+    // 2. Micro-batch background worker requests (8 tracks per batch = ~20 subrequests, 0 Cloudflare truncation!)
     (async () => {
-      const BATCH = 20;
+      const BATCH = 8;
+      let consecutiveFailures = 0;
+
       for (let i = 0; i < networkNeeded.length; i += BATCH) {
-        if (cancelled) break;
+        if (cancelled || consecutiveFailures >= 3) break;
         const slice = networkNeeded.slice(i, i + BATCH);
         const payloadSlice = slice.map((t) => ({
           id: t.id,
           spotifyTrackId: t.spotifyTrackId || '',
           title: t.title,
-          artist: t.artist
+          artist: t.artist,
+          year: t.year || '',
+          genre: t.genre || ''
         }));
-        try {
-          const res = await workerFetch('/api/covers/hydrate', {
-            method: 'POST',
-            body: JSON.stringify({ tracks: payloadSlice })
-          });
+
+        let res = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
           if (cancelled) break;
-          const map = res.covers || {};
-          const metaMap = res.meta || {};
-
-          const toCache = {};
-          const metaByNormKey = {};
-          for (const item of slice) {
-            if (map[item.id]) {
-              toCache[makeCacheKey(item)] = map[item.id];
-              toCache[`id:${item.id}`] = map[item.id];
-            }
-            if (metaMap[item.id]) {
-              const nk = `${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`;
-              metaByNormKey[nk] = metaMap[item.id];
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 9000);
+          try {
+            res = await workerFetch('/api/covers/hydrate', {
+              method: 'POST',
+              body: JSON.stringify({ tracks: payloadSlice }),
+              signal: controller.signal
+            });
+            clearTimeout(timer);
+            consecutiveFailures = 0;
+            break;
+          } catch {
+            clearTimeout(timer);
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, 450));
+            } else {
+              consecutiveFailures += 1;
             }
           }
+        }
+
+        if (cancelled) break;
+
+        const map = res?.covers || {};
+        const metaMap = res?.meta || {};
+        const toCache = {};
+        const metaByNormKey = {};
+
+        for (const item of slice) {
+          const cov = map[item.id] || metaMap[item.id]?.cover || '';
+          if (cov) {
+            toCache[makeCacheKey(item)] = cov;
+            toCache[`id:${item.id}`] = cov;
+          }
+          const mInfo = metaMap[item.id];
+          const nk = `${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`;
+          // Even if the Worker found no genre/year in any catalog, mark `checked: true` so it NEVER loops forever!
+          metaByNormKey[nk] = {
+            cover: cov,
+            year: mInfo?.year || item.year || '',
+            genre: mInfo?.genre || item.genre || '',
+            checked: res ? Boolean(mInfo?.checked ?? true) : true
+          };
+        }
+
+        if (Object.keys(toCache).length > 0) {
           rememberCoverUrls(toCache);
-          if (Object.keys(metaByNormKey).length > 0) {
-            propagateTrackMetadata(metaByNormKey);
-          }
+        }
+        propagateTrackMetadata(metaByNormKey);
 
-          const processedSet = new Set(slice.map((s) => s.id));
-          setCurrentCollection((prev) => {
-            if (!prev || prev.id !== colId) return prev;
-            return {
-              ...prev,
-              tracks: prev.tracks.map((trk) => {
-                if (!processedSet.has(trk.id)) return trk;
-                const mInfo = metaMap[trk.id] || {};
-                return {
-                  ...trk,
-                  cover: map[trk.id] || mInfo.cover || trk.cover,
-                  year: trk.year || mInfo.year || '',
-                  genre: trk.genre || mInfo.genre || '',
-                  needsCoverHydration: false
-                };
-              })
-            };
-          });
-        } catch {
-          break;
+        // Gentle 220ms pause between micro-batches so UI & audio streaming stay 100% lag-free
+        if (i + BATCH < networkNeeded.length) {
+          await new Promise((r) => setTimeout(r, 220));
         }
       }
     })();
@@ -466,8 +502,9 @@ export default function SearchBar() {
       const cachedMeta = lookupCachedTrackMeta(trackArtist, t.title);
       const trackYear = t.year || cachedMeta?.year || collectionData.year || '';
       const trackGenre = t.genre || cachedMeta?.genre || collectionData.genre || '';
-      // Even if cover URL is cached, allow background hydration if year or genre is still missing!
-      const needsMetaHydration = stillNeedsHydration || !trackYear || !trackGenre;
+      const alreadyChecked = Boolean(t.metaChecked || cachedMeta?.checked || (trackYear && trackGenre));
+      const initialFinalCover = fastCachedCover || cachedMeta?.cover || t.cover || cachedMainCover || '';
+      const needsMetaHydration = !alreadyChecked && (stillNeedsHydration || !trackYear || !trackGenre);
 
       return {
         id: t.id || `trk-${Date.now()}-${idx}`,
@@ -478,8 +515,9 @@ export default function SearchBar() {
         album: t.album || collectionData.title || '',
         year: trackYear,
         genre: trackGenre,
+        metaChecked: alreadyChecked,
         durationMs: t.durationMs || 0,
-        cover: initialCover,
+        cover: initialFinalCover,
         needsCoverHydration: needsMetaHydration,
         selected: !noisy,
         noisyFlag: noisy,
@@ -1173,6 +1211,7 @@ export default function SearchBar() {
             <div className="inline-flex rounded-full p-0.5 theme-surface">
               <button
                 type="button"
+                title="Priorizar pistas de Audio Oficial / Edición CD al buscar en YouTube"
                 onClick={() => setConfig((c) => ({ ...c, preferMode: 'audio' }))}
                 className={`px-3 py-1 rounded-full flex items-center gap-1.5 text-xs font-semibold transition ${
                   config.preferMode === 'audio' ? 'theme-btn-primary animate-elastic' : 'opacity-70 hover:opacity-100'
@@ -1182,6 +1221,7 @@ export default function SearchBar() {
               </button>
               <button
                 type="button"
+                title="Priorizar Videoclips Oficiales al buscar en YouTube"
                 onClick={() => setConfig((c) => ({ ...c, preferMode: 'video' }))}
                 className={`px-3 py-1 rounded-full flex items-center gap-1.5 text-xs font-semibold transition ${
                   config.preferMode === 'video' ? 'theme-btn-primary animate-elastic' : 'opacity-70 hover:opacity-100'
@@ -1194,6 +1234,7 @@ export default function SearchBar() {
 
           <button
             type="button"
+            title="Importar playlists de +100/+500 canciones con archivo CSV (Exportify) o pegar múltiples enlaces"
             onClick={() => setShowMultiModal(true)}
             className="px-3.5 py-1.5 rounded-full text-xs font-semibold theme-surface hover:opacity-95 flex items-center gap-1.5 transition"
           >
@@ -1254,6 +1295,7 @@ export default function SearchBar() {
 
           <button
             type="submit"
+            title={isSpotifyUrl(query) ? 'Extraer canciones y metadatos desde el enlace de Spotify' : 'Explorar playlists, álbumes, canciones y artistas'}
             disabled={loadingResolve || !query.trim()}
             className="theme-btn-primary px-6 py-4 text-sm flex items-center gap-2 shrink-0 shadow-lg"
           >
@@ -1310,6 +1352,7 @@ export default function SearchBar() {
                           <button
                             key={`${pl.source}-${pl.id}`}
                             type="button"
+                            title={`Abrir todas las canciones de la playlist "${pl.title}"`}
                             onClick={() => handleSelectPlaylist(pl)}
                             className="group flex items-center gap-3 p-2.5 rounded-2xl hover:bg-white/5 transition text-left"
                           >
@@ -1357,6 +1400,7 @@ export default function SearchBar() {
                         <button
                           key={art.id}
                           type="button"
+                          title={`Ver canciones populares y discografía completa de ${art.name}`}
                           onClick={() => handleSelectArtist(art)}
                           className="group flex flex-col items-center p-3 rounded-2xl hover:bg-white/5 transition text-center"
                         >
@@ -1396,6 +1440,7 @@ export default function SearchBar() {
                         <button
                           key={alb.id}
                           type="button"
+                          title={`Abrir pistas del lanzamiento "${alb.title}"`}
                           onClick={() => handleSelectAlbum(alb, false)}
                           className="group flex items-center gap-3.5 p-2.5 rounded-2xl hover:bg-white/5 transition text-left"
                         >
@@ -1432,6 +1477,7 @@ export default function SearchBar() {
                         <button
                           key={trk.id}
                           type="button"
+                          title={`Cargar canción "${trk.title}" de ${trk.artist}`}
                           onClick={() => handleSelectTrack(trk)}
                           className="group w-full flex items-center gap-3.5 p-2 rounded-2xl hover:bg-white/5 transition text-left"
                         >
@@ -1486,6 +1532,7 @@ export default function SearchBar() {
 
             <button
               type="button"
+              title="Cerrar galería de resultados de búsqueda"
               onClick={() => setExploreResults(null)}
               className="px-3.5 py-1.5 rounded-full text-xs font-semibold theme-surface opacity-80 hover:opacity-100"
             >
@@ -1505,6 +1552,7 @@ export default function SearchBar() {
               <button
                 key={t.id}
                 type="button"
+                title={`Filtrar resultados por: ${t.label}`}
                 onClick={() => setExploreTab(t.id)}
                 className={`px-4 py-2 rounded-full text-xs font-bold transition-all ${
                   exploreTab === t.id
@@ -1530,7 +1578,8 @@ export default function SearchBar() {
                     <button
                       key={`${pl.source}-${pl.id}`}
                       type="button"
-                      onClick={() => handleSelectPlaylist(pl)}
+                      title={`Abrir todas las canciones de la playlist "${pl.title}"`}
+                            onClick={() => handleSelectPlaylist(pl)}
                       className="group text-left space-y-2 transition-transform duration-300 hover:-translate-y-1"
                     >
                       <div className="relative aspect-square w-full rounded-2xl overflow-hidden shadow-lg bg-black/20">
@@ -1586,7 +1635,8 @@ export default function SearchBar() {
                     <button
                       key={art.id}
                       type="button"
-                      onClick={() => handleSelectArtist(art)}
+                      title={`Ver canciones populares y discografía completa de ${art.name}`}
+                          onClick={() => handleSelectArtist(art)}
                       className="group flex flex-col items-center p-3 rounded-2xl theme-surface hover:scale-[1.02] transition text-center"
                     >
                       {art.picture ? (
@@ -1621,7 +1671,8 @@ export default function SearchBar() {
                     <button
                       key={alb.id}
                       type="button"
-                      onClick={() => handleSelectAlbum(alb, false)}
+                      title={`Abrir pistas del lanzamiento "${alb.title}"`}
+                          onClick={() => handleSelectAlbum(alb, false)}
                       className="group text-left space-y-2 transition-transform duration-300 hover:-translate-y-1"
                     >
                       <div className="relative aspect-square w-full rounded-2xl overflow-hidden shadow-lg bg-black/20">
@@ -1660,7 +1711,8 @@ export default function SearchBar() {
                     <button
                       key={trk.id}
                       type="button"
-                      onClick={() => handleSelectTrack(trk)}
+                      title={`Cargar canción "${trk.title}" de ${trk.artist}`}
+                          onClick={() => handleSelectTrack(trk)}
                       className="flex items-center justify-between gap-3 p-2.5 rounded-2xl theme-surface hover:opacity-95 text-left transition"
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -1700,6 +1752,7 @@ export default function SearchBar() {
                     <button
                       key="playlist"
                       type="button"
+                      title="Mostrar las canciones principales en la PlayList del artista"
                       onClick={() => activateArtistPlaylistTab(artistView)}
                       className={`px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
                         active ? 'theme-btn-primary animate-elastic shadow-md' : 'theme-surface opacity-80 hover:opacity-100'
@@ -1725,6 +1778,7 @@ export default function SearchBar() {
                   <button
                     key={f.id}
                     type="button"
+                    title={`Filtrar discografía del artista por: ${f.label}`}
                     onClick={() => handleSelectDiscFilter(f.id)}
                     className={`px-4 py-2 rounded-full text-xs font-bold flex items-center gap-2 transition-all ${
                       active ? 'theme-btn-primary animate-elastic shadow-md' : 'theme-surface opacity-75 hover:opacity-100'
@@ -1743,6 +1797,7 @@ export default function SearchBar() {
               {showingDiscographyGrid && selectedSingleIds.length > 0 && (
                 <button
                   type="button"
+                  title="Cargar todos los singles marcados en una sola lista para escucharlos o buscar sus enlaces"
                   onClick={handleLoadSelectedSingles}
                   className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-lg animate-elastic"
                 >
@@ -1772,6 +1827,7 @@ export default function SearchBar() {
               {currentCollection && currentCollection.fromArtistDiscography && (
                 <button
                   type="button"
+                  title="Volver a la cuadrícula de lanzamientos del artista"
                   onClick={handleBackToArtistGrid}
                   className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5 shadow-md"
                 >
@@ -1782,6 +1838,7 @@ export default function SearchBar() {
 
               <button
                 type="button"
+                title="Cerrar vista del artista y limpiar buscador"
                 onClick={clearEverything}
                 className="px-4 py-2 rounded-full text-xs font-semibold theme-surface hover:opacity-100 opacity-80"
               >
@@ -1949,6 +2006,7 @@ export default function SearchBar() {
                 </p>
               </div>
               <button
+                title="Cerrar ventana de importación CSV / múltiples URLs"
                 onClick={() => setShowMultiModal(false)}
                 className="p-2 rounded-full theme-surface shrink-0"
               >
@@ -2057,12 +2115,14 @@ export default function SearchBar() {
 
               <div className="flex items-center gap-2">
                 <button
+                  title="Cancelar y cerrar ventana"
                   onClick={() => setShowMultiModal(false)}
                   className="px-4 py-2.5 rounded-full text-xs font-semibold theme-surface"
                 >
                   Cancelar
                 </button>
                 <button
+                  title="Procesar y cargar todas las canciones del CSV o listado"
                   onClick={handleProcessMultiInput}
                   disabled={loadingResolve || (!multiText.trim() && !multiPlaylistUrl.trim())}
                   className="theme-btn-primary px-5 py-2.5 text-xs flex items-center gap-2"

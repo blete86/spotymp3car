@@ -303,7 +303,8 @@ export default function CarAudioFixerPanel() {
               await addFiles(e.dataTransfer.files);
             }
           }}
-          onClick={() => fileInputRef.current?.click()}
+          title="Seleccionar archivos de audio sueltos desde tu dispositivo para diagnosticar y reparar"
+              onClick={() => fileInputRef.current?.click()}
           className={`lg:col-span-7 p-7 rounded-3xl border-2 border-dashed flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
             dragOver ? 'theme-elevated scale-[1.01]' : 'theme-surface hover:opacity-95'
           }`}
@@ -330,6 +331,7 @@ export default function CarAudioFixerPanel() {
           >
             <button
               type="button"
+              title="Seleccionar archivos de audio sueltos desde tu dispositivo para diagnosticar y reparar"
               onClick={() => fileInputRef.current?.click()}
               className="theme-btn-primary px-4 py-2.5 text-xs flex items-center gap-1.5"
             >
@@ -338,6 +340,7 @@ export default function CarAudioFixerPanel() {
 
             <button
               type="button"
+              title="Seleccionar una carpeta USB completa para analizar todas sus canciones de golpe"
               onClick={() => folderInputRef.current?.click()}
               className="px-4 py-2.5 rounded-full text-xs font-bold theme-elevated flex items-center gap-1.5 hover:opacity-90"
             >
@@ -346,6 +349,7 @@ export default function CarAudioFixerPanel() {
 
             <button
               type="button"
+              title="Generar una pista de prueba con errores típicos (falso MP3 48 kHz + emojis) para probar el reparador"
               onClick={handleLoadDemo}
               className="px-4 py-2.5 rounded-full text-xs font-semibold theme-surface border flex items-center gap-1.5 hover:opacity-95"
               style={{ borderColor: 'var(--border-color)' }}
@@ -466,6 +470,7 @@ export default function CarAudioFixerPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              title="Recodificar todas las pistas pendientes a MP3 CBR 44.1 kHz compatible con estéreos de coche"
               onClick={handleFixAll}
               disabled={totalCount === 0 || isProcessingBatch || fixedCount === totalCount}
               className="theme-btn-primary px-4 py-2.5 text-xs flex items-center gap-1.5"
@@ -480,6 +485,7 @@ export default function CarAudioFixerPanel() {
 
             <button
               type="button"
+              title="Empaquetar y descargar todos los MP3 ya reparados en un archivo ZIP listo para tu pendrive USB"
               onClick={handleDownloadZip}
               disabled={fixedCount === 0 || isProcessingBatch || isZipping}
               className="px-4 py-2.5 rounded-full text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 disabled:opacity-40 flex items-center gap-1.5 transition"
@@ -490,6 +496,7 @@ export default function CarAudioFixerPanel() {
 
             <button
               type="button"
+              title="Vaciar toda la lista de archivos cargados en CarAudio USB (pide confirmación)"
               onClick={handleClearQueue}
               disabled={totalCount === 0 || isProcessingBatch}
               className="px-3.5 py-2.5 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20 disabled:opacity-40 flex items-center gap-1.5"
@@ -577,6 +584,7 @@ export default function CarAudioFixerPanel() {
                       ) : (
                         <button
                           type="button"
+                          title="Reparar y convertir esta pista individual a MP3 CBR compatible con auto"
                           onClick={() => processSingleItem(item, idx)}
                           disabled={item.status === 'converting' || isProcessingBatch}
                           className="theme-btn-primary px-4 py-2 text-xs flex items-center gap-1.5"

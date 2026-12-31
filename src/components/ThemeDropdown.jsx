@@ -95,6 +95,7 @@ export default function ThemeDropdown({ sidebarMode = false }) {
             <div className="grid grid-cols-3 gap-1 p-1 rounded-xl theme-surface mb-2 text-[10px] font-bold">
               <button
                 type="button"
+                title="Elegir entre los 6 diseños de interfaz"
                 onClick={() => setTab('themes')}
                 className={`py-1.5 rounded-lg flex items-center justify-center gap-1 transition ${
                   tab === 'themes' ? 'theme-btn-primary' : 'opacity-70 hover:opacity-100'
@@ -104,6 +105,7 @@ export default function ThemeDropdown({ sidebarMode = false }) {
               </button>
               <button
                 type="button"
+                title="Personalizar colores sólidos o degradados del tema actual"
                 onClick={() => setTab('colors')}
                 className={`py-1.5 rounded-lg flex items-center justify-center gap-1 transition ${
                   tab === 'colors' ? 'theme-btn-primary' : 'opacity-70 hover:opacity-100'
@@ -113,6 +115,7 @@ export default function ThemeDropdown({ sidebarMode = false }) {
               </button>
               <button
                 type="button"
+                title="Elegir o subir imagen de fondo para este tema"
                 onClick={() => setTab('wallpapers')}
                 className={`py-1.5 rounded-lg flex items-center justify-center gap-1 transition ${
                   tab === 'wallpapers' ? 'theme-btn-primary' : 'opacity-70 hover:opacity-100'
@@ -135,6 +138,7 @@ export default function ThemeDropdown({ sidebarMode = false }) {
                         <button
                           key={t.id}
                           type="button"
+                          title={`Aplicar el diseño ${t.name}`}
                           onClick={() => setTheme(t.id)}
                           className={`w-full flex items-start gap-2 px-2.5 py-2 rounded-xl text-left transition ${
                             active ? 'theme-elevated' : 'hover:bg-white/5'
@@ -172,6 +176,7 @@ export default function ThemeDropdown({ sidebarMode = false }) {
                   {activeColorCfg.presetId && activeColorCfg.presetId !== 'default' && (
                     <button
                       type="button"
+                      title="Restaurar los colores originales predeterminados de este tema"
                       onClick={resetCurrentThemeColors}
                       className="text-[10px] flex items-center gap-1 opacity-75 hover:opacity-100"
                       style={{ color: 'var(--accent-primary)' }}
@@ -188,6 +193,7 @@ export default function ThemeDropdown({ sidebarMode = false }) {
                       <button
                         key={p.id}
                         type="button"
+                        title={`Aplicar paleta: ${p.name}`}
                         onClick={() => updateCurrentThemeColors({ presetId: p.id })}
                         className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-left transition ${
                           isSelected ? 'theme-elevated' : 'hover:bg-white/5'
@@ -311,6 +317,7 @@ export default function ThemeDropdown({ sidebarMode = false }) {
                     <button
                       key={w.id}
                       type="button"
+                      title={`Aplicar fondo: ${w.name}`}
                       onClick={() => {
                         setWallpaper(w.id);
                         setOpen(false);

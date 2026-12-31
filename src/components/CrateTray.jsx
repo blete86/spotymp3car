@@ -145,6 +145,7 @@ export default function CrateTray({ onBackToSearch }) {
               <button
                 key={c.id}
                 type="button"
+                title={`Ver contenido de la bandeja "${c.name}"`}
                 onClick={() => {
                   setActiveViewCrateId(c.id);
                   setEditingCrate(false);
@@ -165,6 +166,7 @@ export default function CrateTray({ onBackToSearch }) {
           {!showNewInput ? (
             <button
               type="button"
+              title="Crear una nueva bandeja personalizada para organizar tus descargas"
               onClick={() => setShowNewInput(true)}
               className="px-3.5 py-2 rounded-full text-xs font-semibold theme-surface hover:opacity-100 opacity-80 flex items-center gap-1.5"
             >
@@ -181,11 +183,12 @@ export default function CrateTray({ onBackToSearch }) {
                 onChange={(e) => setNewCrateName(e.target.value)}
                 className="px-3 py-1.5 rounded-full text-xs theme-surface focus:outline-none"
               />
-              <button type="submit" className="theme-btn-primary px-3 py-1.5 text-xs">
+              <button type="submit" title="Confirmar creación de la nueva bandeja" className="theme-btn-primary px-3 py-1.5 text-xs">
                 Crear
               </button>
               <button
                 type="button"
+                title="Cancelar creación de bandeja"
                 onClick={() => setShowNewInput(false)}
                 className="px-2 py-1.5 text-xs opacity-65"
               >
@@ -200,6 +203,7 @@ export default function CrateTray({ onBackToSearch }) {
           {!isDefault ? (
             <button
               type="button"
+              title="Marcar esta bandeja como destino predeterminado"
               onClick={() => setDefaultCrate(activeCrateObj.id)}
               className="px-3 py-1.5 rounded-full text-xs font-semibold theme-surface flex items-center gap-1.5 hover:opacity-100 opacity-85"
             >
@@ -267,11 +271,12 @@ export default function CrateTray({ onBackToSearch }) {
                 onChange={(e) => setCrateTitleDraft(e.target.value)}
                 className="px-3.5 py-2 rounded-xl text-base font-extrabold theme-surface focus:outline-none"
               />
-              <button type="submit" className="theme-btn-primary p-2 rounded-xl">
+              <button type="submit" title="Guardar nuevo nombre de la bandeja" className="theme-btn-primary p-2 rounded-xl">
                 <Check className="w-4 h-4" />
               </button>
               <button
                 type="button"
+                title="Cancelar edición de nombre"
                 onClick={() => setEditingCrate(false)}
                 className="p-2 rounded-xl theme-surface"
               >
@@ -293,6 +298,7 @@ export default function CrateTray({ onBackToSearch }) {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
+              title="Enviar todos los paquetes de esta bandeja directamente a JDownloader 2 abierto en tu equipo"
               onClick={handleCNL2All}
               disabled={busy}
               className="theme-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 shadow-lg"
@@ -304,6 +310,7 @@ export default function CrateTray({ onBackToSearch }) {
             <div className="inline-flex rounded-full overflow-hidden theme-surface">
               <button
                 type="button"
+                title={`Descargar un único archivo contenedor .${format} con toda la bandeja para JDownloader 2`}
                 onClick={handleContainerAll}
                 disabled={busy}
                 className="px-4 py-2.5 text-xs font-semibold hover:bg-white/5 flex items-center gap-1.5"
@@ -325,6 +332,7 @@ export default function CrateTray({ onBackToSearch }) {
 
             <button
               type="button"
+              title="Copiar todas las URLs de YouTube de esta bandeja al portapapeles"
               onClick={handleCopyAll}
               className="px-4 py-2.5 rounded-full text-xs font-semibold theme-surface hover:opacity-95 flex items-center gap-1.5"
             >
@@ -342,6 +350,7 @@ export default function CrateTray({ onBackToSearch }) {
                   onConfirm: () => clearCrate(activeCrateObj.id)
                 })
               }
+              title="Vaciar todos los paquetes y canciones de esta bandeja (pide confirmación)"
               className="px-3.5 py-2.5 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20 flex items-center gap-1.5"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -355,6 +364,7 @@ export default function CrateTray({ onBackToSearch }) {
       <div>
         <button
           type="button"
+          title="Mostrar u ocultar consejos para filtrar solo audio e importar contenedores en JDownloader 2"
           onClick={() => setShowJdHelp((s) => !s)}
           className="text-xs font-semibold flex items-center gap-1.5 opacity-75 hover:opacity-100"
           style={{ color: 'var(--accent-primary)' }}
@@ -391,6 +401,7 @@ export default function CrateTray({ onBackToSearch }) {
           </p>
           <button
             type="button"
+            title="Volver al buscador musical para descubrir discos y listas"
             onClick={onBackToSearch}
             className="theme-btn-primary px-6 py-3 text-xs inline-flex items-center gap-2"
           >
@@ -434,11 +445,12 @@ export default function CrateTray({ onBackToSearch }) {
                             onChange={(e) => setPkgTitleDraft(e.target.value)}
                             className="w-full px-2.5 py-1.5 rounded-xl text-xs font-bold theme-elevated focus:outline-none"
                           />
-                          <button type="submit" className="theme-btn-primary p-1.5 rounded-lg shrink-0">
+                          <button type="submit" title="Guardar nuevo nombre del paquete" className="theme-btn-primary p-1.5 rounded-lg shrink-0">
                             <Check className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
+                            title="Cancelar edición del paquete"
                             onClick={() => setEditingPkgId(null)}
                             className="p-1.5 rounded-lg theme-elevated shrink-0"
                           >
@@ -524,11 +536,12 @@ export default function CrateTray({ onBackToSearch }) {
                               onChange={(e) => setTrackTitleDraft(e.target.value)}
                               className="flex-1 min-w-[120px] px-2 py-1 rounded-lg theme-elevated focus:outline-none"
                             />
-                            <button type="submit" className="theme-btn-primary p-1 rounded-lg">
+                            <button type="submit" title="Guardar cambios en artista y título" className="theme-btn-primary p-1 rounded-lg">
                               <Check className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
+                              title="Cancelar edición de la pista"
                               onClick={() => setEditingTrackKey(null)}
                               className="p-1 rounded-lg theme-elevated"
                             >
