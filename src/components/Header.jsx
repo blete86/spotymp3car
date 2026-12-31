@@ -103,7 +103,7 @@ export default function Header({ activeTab, onNavigate }) {
               Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-full theme-surface opacity-75">
-              v2.3
+              v2.4
             </span>
           </div>
         </div>

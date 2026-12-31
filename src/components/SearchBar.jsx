@@ -159,6 +159,7 @@ export default function SearchBar() {
     lookupCachedCoverUrl,
     rememberCoverUrls,
     lookupResolvedYtMatch,
+    lookupCachedTrackMeta,
     propagateTrackMetadata,
     currentCollection,
     setCurrentCollection,
@@ -462,8 +463,9 @@ export default function SearchBar() {
 
       const trackArtist = t.artist || collectionData.artist || 'Artista';
       const cachedYtMatch = t.ytMatch || lookupResolvedYtMatch(trackArtist, t.title) || null;
-      const trackYear = t.year || collectionData.year || '';
-      const trackGenre = t.genre || collectionData.genre || '';
+      const cachedMeta = lookupCachedTrackMeta(trackArtist, t.title);
+      const trackYear = t.year || cachedMeta?.year || collectionData.year || '';
+      const trackGenre = t.genre || cachedMeta?.genre || collectionData.genre || '';
       // Even if cover URL is cached, allow background hydration if year or genre is still missing!
       const needsMetaHydration = stillNeedsHydration || !trackYear || !trackGenre;
 

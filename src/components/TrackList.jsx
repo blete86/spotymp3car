@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
   Play,
   CheckSquare,
@@ -18,7 +18,9 @@ import {
   Filter,
   Disc3,
   AlertTriangle,
-  User
+  User,
+  ArrowUpDown,
+  RotateCcw
 } from 'lucide-react';
 import { useApp, isNoisyBonusTrack } from '../context/AppContext';
 import { getThemeMeta } from '../utils/themes';
@@ -37,6 +39,7 @@ export default function TrackList() {
     setConfig,
     workerFetch,
     propagateResolvedUrl,
+    propagateTrackMetadata,
     currentCollection,
     setCurrentCollection,
     artistView,
@@ -60,6 +63,18 @@ export default function TrackList() {
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [openAltId, setOpenAltId] = useState(null);
   const [containerFormat, setContainerFormat] = useState('crawljob');
+  const [tlArtistFilter, setTlArtistFilter] = useState('all');
+  const [tlYearFilter, setTlYearFilter] = useState('all');
+  const [tlGenreFilter, setTlGenreFilter] = useState('all');
+  const [tlSortBy, setTlSortBy] = useState('default'); // 'default' | 'year-desc' | 'year-asc' | 'genre-asc' | 'title-asc'
+  const [enrichingMeta, setEnrichingMeta] = useState(false);
+
+  useEffect(() => {
+    setTlArtistFilter('all');
+    setTlYearFilter('all');
+    setTlGenreFilter('all');
+    setTlSortBy('default');
+  }, [currentCollection?.id]);
   const pauseRef = useRef(false);
 
   if (loadingCollection) {
@@ -90,7 +105,108 @@ export default function TrackList() {
   const selectedTracks = tracks.filter((t) => t.selected);
   const matchedSelectedTracks = selectedTracks.filter((t) => t.ytMatch?.url);
 
-  const packageName =
+  const { uniqueTlArtists, uniqueTlYears, uniqueTlGenres, missingMetaCount } = useMemo(() => {
+    const aSet = new Set();
+    const ySet = new Set();
+    const gSet = new Set();
+    let missing = 0;
+    for (const t of tracks) {
+      if (!t.year || !t.genre) missing += 1;
+      if (t.artist) {
+        String(t.artist)
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .forEach((a) => aSet.add(a));
+      }
+      if (t.year) ySet.add(String(t.year).trim());
+      if (t.genre) gSet.add(String(t.genre).trim());
+    }
+    return {
+      uniqueTlArtists: [...aSet].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })),
+      uniqueTlYears: [...ySet].sort((a, b) => b.localeCompare(a)),
+      uniqueTlGenres: [...gSet].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' })),
+      missingMetaCount: missing
+    };
+  }, [tracks]);
+
+  const visibleTracks = useMemo(() => {
+    const filtered = tracks.filter((t) => {
+      if (tlArtistFilter !== 'all') {
+        const parts = String(t.artist || '')
+          .split(',')
+          .map((s) => s.trim().toLowerCase());
+        if (!parts.includes(tlArtistFilter.toLowerCase())) return false;
+      }
+      if (tlYearFilter !== 'all' && String(t.year || '').trim() !== tlYearFilter) return false;
+      if (
+        tlGenreFilter !== 'all' &&
+        String(t.genre || '').trim().toLowerCase() !== tlGenreFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    if (tlSortBy === 'default') return filtered;
+    return [...filtered].sort((a, b) => {
+      if (tlSortBy === 'year-desc') {
+        return (b.year || '0000').localeCompare(a.year || '0000') || (a.trackNumber || 0) - (b.trackNumber || 0);
+      }
+      if (tlSortBy === 'year-asc') {
+        return (a.year || '9999').localeCompare(b.year || '9999') || (a.trackNumber || 0) - (b.trackNumber || 0);
+      }
+      if (tlSortBy === 'genre-asc') {
+        return (a.genre || 'zzz').localeCompare(b.genre || 'zzz', 'es', { sensitivity: 'base' });
+      }
+      if (tlSortBy === 'title-asc') {
+        return (a.title || '').localeCompare(b.title || '', 'es', { sensitivity: 'base' });
+      }
+      return 0;
+    });
+  }, [tracks, tlArtistFilter, tlYearFilter, tlGenreFilter, tlSortBy]);
+
+  const hasTlFilters =
+    tlArtistFilter !== 'all' || tlYearFilter !== 'all' || tlGenreFilter !== 'all' || tlSortBy !== 'default';
+
+  const handleForceEnrichMeta = async () => {
+    const missing = tracks.filter((t) => !t.year || !t.genre);
+    if (!missing.length) return;
+    setEnrichingMeta(true);
+    try {
+      const BATCH = 20;
+      for (let i = 0; i < missing.length; i += BATCH) {
+        const slice = missing.slice(i, i + BATCH).map((t) => ({
+          id: t.id,
+          spotifyTrackId: t.spotifyTrackId || '',
+          title: t.title,
+          artist: t.artist
+        }));
+        const res = await workerFetch('/api/covers/hydrate', {
+          method: 'POST',
+          body: JSON.stringify({ tracks: slice })
+        });
+        const metaMap = res.meta || {};
+        const byNorm = {};
+        for (const item of slice) {
+          if (metaMap[item.id]) {
+            byNorm[`${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`] =
+              metaMap[item.id];
+          }
+        }
+        if (Object.keys(byNorm).length > 0) {
+          propagateTrackMetadata(byNorm);
+        }
+      }
+      showToast('Metadatos de Año y Género actualizados', 'success');
+    } catch (err) {
+      showToast(`No se pudieron completar algunos metadatos: ${err.message}`, 'error');
+    } finally {
+      setEnrichingMeta(false);
+    }
+  };
+
+    const packageName =
     currentCollection.artist &&
     currentCollection.artist !== 'Spotify Playlist' &&
     currentCollection.artist !== currentCollection.title
@@ -694,9 +810,118 @@ export default function TrackList() {
         </div>
       </div>
 
+      {/* FILTER & SORT BAR BY ARTIST, YEAR & GENRE IN TRACKLIST */}
+      {tracks.length > 1 && (
+        <div className="p-3 rounded-2xl theme-surface flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold opacity-75 flex items-center gap-1">
+              <Filter className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+              <span>Filtrar / Ordenar:</span>
+            </span>
+
+            {uniqueTlArtists.length > 1 && (
+              <select
+                value={tlArtistFilter}
+                onChange={(e) => setTlArtistFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated focus:outline-none cursor-pointer max-w-[165px]"
+              >
+                <option value="all" className="bg-neutral-900 text-white">
+                  Artista: Todos ({uniqueTlArtists.length})
+                </option>
+                {uniqueTlArtists.map((a) => (
+                  <option key={a} value={a} className="bg-neutral-900 text-white">
+                    {a}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              value={tlYearFilter}
+              onChange={(e) => setTlYearFilter(e.target.value)}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated focus:outline-none cursor-pointer"
+            >
+              <option value="all" className="bg-neutral-900 text-white">
+                Año: Todos ({uniqueTlYears.length})
+              </option>
+              {uniqueTlYears.map((y) => (
+                <option key={y} value={y} className="bg-neutral-900 text-white">
+                  {y}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={tlGenreFilter}
+              onChange={(e) => setTlGenreFilter(e.target.value)}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated focus:outline-none cursor-pointer max-w-[165px]"
+            >
+              <option value="all" className="bg-neutral-900 text-white">
+                Género: Todos ({uniqueTlGenres.length})
+              </option>
+              {uniqueTlGenres.map((g) => (
+                <option key={g} value={g} className="bg-neutral-900 text-white">
+                  {g}
+                </option>
+              ))}
+            </select>
+
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full theme-elevated">
+              <ArrowUpDown className="w-3.5 h-3.5 opacity-70" style={{ color: 'var(--accent-primary)' }} />
+              <select
+                value={tlSortBy}
+                onChange={(e) => setTlSortBy(e.target.value)}
+                className="bg-transparent font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="default" className="bg-neutral-900 text-white">Orden original</option>
+                <option value="year-desc" className="bg-neutral-900 text-white">Año (Más recientes)</option>
+                <option value="year-asc" className="bg-neutral-900 text-white">Año (Más antiguos)</option>
+                <option value="genre-asc" className="bg-neutral-900 text-white">Género (A → Z)</option>
+                <option value="title-asc" className="bg-neutral-900 text-white">Título (A → Z)</option>
+              </select>
+            </div>
+
+            {hasTlFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTlArtistFilter('all');
+                  setTlYearFilter('all');
+                  setTlGenreFilter('all');
+                  setTlSortBy('default');
+                }}
+                className="px-3 py-1.5 rounded-full font-bold theme-elevated flex items-center gap-1"
+                style={{ color: 'var(--accent-primary)' }}
+              >
+                <RotateCcw className="w-3 h-3" /> Reset
+              </button>
+            )}
+          </div>
+
+          {missingMetaCount > 0 && (
+            <button
+              type="button"
+              onClick={handleForceEnrichMeta}
+              disabled={enrichingMeta}
+              className="px-3 py-1.5 rounded-full font-semibold theme-elevated flex items-center gap-1.5 opacity-85 hover:opacity-100"
+              title="Completar Año y Género desde los catálogos musicales"
+            >
+              {enrichingMeta ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+              )}
+              <span>
+                {enrichingMeta ? 'Obteniendo Año/Género…' : `Completar Año/Género (${missingMetaCount})`}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* TRACKLIST ROWS */}
       <div className="space-y-1">
-        {tracks.map((trk, idx) => (
+        {visibleTracks.map((trk, idx) => (
           <div
             key={trk.id}
             className={`velocity-row group py-3 px-3 transition flex flex-col gap-2 ${

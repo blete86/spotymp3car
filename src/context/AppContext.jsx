@@ -33,6 +33,7 @@ const STORAGE_KEYS = {
   SIDEBAR_GLASS: 'sonarsync_sidebar_glass_v1',
   THEME_COLORS: 'sonarsync_theme_colors_v1',
   COVER_URL_CACHE: 'sonarsync_cover_urls_v1',
+  TRACK_META_CACHE: 'sonarsync_track_meta_v1',
   RESOLVED_URLS: 'sonarsync_resolved_urls_v1',
   PLAYBACK_SESSION: 'sonarsync_playback_session_v1',
   USER_STATS: 'sonarsync_user_stats_v1',
@@ -179,7 +180,7 @@ export function AppProvider({ children }) {
     [theme]
   );
 
-  // Lightweight Text-URL-only Mini-Cover Cache (capped at 800 URL strings ~55 KB total, 0 binary images in IndexedDB!)
+  // Lightweight Text-URL-only Mini-Cover Cache
   const [coverUrlCache, setCoverUrlCache] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(STORAGE_KEYS.COVER_URL_CACHE)) || {};
@@ -187,6 +188,31 @@ export function AppProvider({ children }) {
       return {};
     }
   });
+
+  // Persistent Lightweight Track Metadata Dictionary (`{ "artist::title": { year, genre, cover } }`)
+  const [trackMetaCache, setTrackMetaCache] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_KEYS.TRACK_META_CACHE)) || {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.TRACK_META_CACHE, JSON.stringify(trackMetaCache));
+      idbSet(STORAGE_KEYS.TRACK_META_CACHE, trackMetaCache);
+    } catch {}
+  }, [trackMetaCache]);
+
+  const lookupCachedTrackMeta = useCallback(
+    (artist = '', title = '') => {
+      if (!title) return null;
+      const k = `${String(artist || '').trim().toLowerCase()}::${String(title || '').trim().toLowerCase()}`;
+      return trackMetaCache[k] || null;
+    },
+    [trackMetaCache]
+  );
 
   const lookupCachedCoverUrl = useCallback(
     (trk = {}) => {
@@ -820,6 +846,7 @@ export function AppProvider({ children }) {
           if (idbPl?.lists?.length) setMyListsState(normalizeMyLists(idbPl));
         }
         if (!localStorage.getItem(STORAGE_KEYS.USER_STATS)) { const idbSt = await idbGet(STORAGE_KEYS.USER_STATS); if (idbSt) setUserStats((p) => ({ ...p, ...idbSt })); }
+        if (!localStorage.getItem(STORAGE_KEYS.TRACK_META_CACHE)) { const idbTm = await idbGet(STORAGE_KEYS.TRACK_META_CACHE); if (idbTm) setTrackMetaCache(idbTm); }
         if (!localStorage.getItem(STORAGE_KEYS.RESOLVED_URLS)) { const idbRu = await idbGet(STORAGE_KEYS.RESOLVED_URLS); if (idbRu) setResolvedUrlCache(idbRu); }
         if (!localStorage.getItem(STORAGE_KEYS.PLAYBACK_SESSION)) { const idbPs = await idbGet(STORAGE_KEYS.PLAYBACK_SESSION); if (idbPs?.queue?.length) setPlaybackSession(idbPs); }
         if (!localStorage.getItem(STORAGE_KEYS.HISTORY)) {
@@ -1043,7 +1070,7 @@ export function AppProvider({ children }) {
 
         const backupPayload = {
           app: 'SonarSync',
-          version: '2.0',
+          version: '2.4',
           theme,
           themeModesMap,
           themeWallpapersMap: lightThemeWalls,
@@ -1099,6 +1126,7 @@ export function AppProvider({ children }) {
       themeColorsMap,
       crateState,
       myListsState,
+      trackMetaCache,
       resolvedUrlCache,
       playbackSession,
       history,
@@ -1332,10 +1360,65 @@ export function AppProvider({ children }) {
     []
   );
 
-  // Propagate Year & Genre metadata across Mis Listas and Reproducción whenever background hydration enriches a song!
+  // Propagate Year & Genre metadata across persistent `trackMetaCache`, Descubrir (`currentCollection`), Mis Listas & Reproducción!
   const propagateTrackMetadata = useCallback((metaByTrackKey = {}) => {
     const entries = Object.entries(metaByTrackKey);
     if (!entries.length) return;
+
+    // 1. Persist in `trackMetaCache` (capped at 1500 songs ~95 KB)
+    setTrackMetaCache((prev) => {
+      const next = { ...prev };
+      for (const [k, info] of entries) {
+        if (!info) continue;
+        const old = next[k] || {};
+        next[k] = {
+          year: info.year || old.year || '',
+          genre: info.genre || old.genre || '',
+          cover: info.cover || old.cover || ''
+        };
+      }
+      const keys = Object.keys(next);
+      if (keys.length > 1500) {
+        for (const dk of keys.slice(0, keys.length - 1500)) delete next[dk];
+      }
+      return next;
+    });
+
+    // 2. Update active `currentCollection` in Descubrir
+    setCurrentCollection((prev) => {
+      if (!prev?.tracks?.length) return prev;
+      let hit = false;
+      const nextTracks = prev.tracks.map((t) => {
+        const k = `${(t.artist || '').trim().toLowerCase()}::${(t.title || '').trim().toLowerCase()}`;
+        const info = metaByTrackKey[k];
+        if (info && ((!t.year && info.year) || (!t.genre && info.genre) || (!t.cover && info.cover))) {
+          hit = true;
+          return {
+            ...t,
+            year: t.year || info.year || '',
+            genre: t.genre || info.genre || '',
+            cover: info.cover || t.cover || ''
+          };
+        }
+        return t;
+      });
+      return hit ? { ...prev, tracks: nextTracks } : prev;
+    });
+
+    // 3. Update active `playerQueue`
+    setPlayerQueue((prev) =>
+      prev.map((t) => {
+        const k = `${(t.artist || '').trim().toLowerCase()}::${(t.title || '').trim().toLowerCase()}`;
+        const info = metaByTrackKey[k];
+        if (!info) return t;
+        return {
+          ...t,
+          year: t.year || info.year || '',
+          genre: t.genre || info.genre || '',
+          cover: t.cover || info.cover || ''
+        };
+      })
+    );
 
     setMyListsState((prev) => {
       let changed = false;
@@ -1673,6 +1756,7 @@ export function AppProvider({ children }) {
             const incomingYtTitle = raw.ytTitle || raw.ytMatch?.title || '';
 
             const cachedYt = resolvedUrlCache[key];
+            const cachedMeta = trackMetaCache[key];
             const finalUrl = incomingUrl || cachedYt?.url || '';
             const finalVid = incomingVid || cachedYt?.videoId || '';
             const finalYtTitle = incomingYtTitle || cachedYt?.title || '';
@@ -1683,8 +1767,8 @@ export function AppProvider({ children }) {
               if (idx >= 0) {
                 merged[idx] = {
                   ...prevTrk,
-                  year: prevTrk.year || raw.year || '',
-                  genre: prevTrk.genre || raw.genre || '',
+                  year: prevTrk.year || raw.year || cachedMeta?.year || '',
+                  genre: prevTrk.genre || raw.genre || cachedMeta?.genre || '',
                   cover: prevTrk.cover || raw.cover || '',
                   url: prevTrk.url || finalUrl,
                   videoId: prevTrk.videoId || finalVid,
@@ -1697,8 +1781,8 @@ export function AppProvider({ children }) {
                 title: raw.title || 'Canción',
                 artist: raw.artist || '',
                 album: raw.album || '',
-                year: raw.year || '',
-                genre: raw.genre || '',
+                year: raw.year || cachedMeta?.year || '',
+                genre: raw.genre || cachedMeta?.genre || '',
                 cover: raw.cover || '',
                 durationMs: raw.durationMs || 0,
                 url: finalUrl,
@@ -1715,7 +1799,7 @@ export function AppProvider({ children }) {
     });
 
     showToast(`Guardadas en "${listName}"`, 'success');
-  }, [myListsState.defaultListId, resolvedUrlCache, showToast]);
+  }, [myListsState.defaultListId, resolvedUrlCache, trackMetaCache, showToast]);
 
   // Direct Heart Favorite Check & Toggle -> Permanent 'Favoritas' list (`mylist-favs`)
   const favTrackKeySet = React.useMemo(() => {
@@ -1928,6 +2012,50 @@ export function AppProvider({ children }) {
     [playQueueAt]
   );
 
+  // Preload / Prefetch Next Track in Queue when <= 10 seconds remain!
+  // Resolves the upcoming song's YouTube `videoId` & `url` in advance and returns the ready track so MiniPlayer can warm-buffer it in a hidden YT player!
+  const prefetchingIdxRef = useRef(-1);
+  const prefetchNextTrack = useCallback(async () => {
+    if (!playerQueue.length || !autoAdvance) return null;
+    let nextIdx = playerIndex + 1;
+    if (nextIdx >= playerQueue.length) {
+      if (loopQueue && playerQueue.length > 1) {
+        nextIdx = 0;
+      } else {
+        return null;
+      }
+    }
+    const candidate = playerQueue[nextIdx];
+    if (!candidate) return null;
+    if (candidate.videoId && candidate.url) {
+      return { track: candidate, index: nextIdx };
+    }
+    if (prefetchingIdxRef.current === nextIdx) return null;
+    prefetchingIdxRef.current = nextIdx;
+
+    try {
+      const ready = await ensureTrackPlayable(candidate);
+      setPlayerQueue((prev) =>
+        prev.map((item, idx) => (idx === nextIdx ? { ...item, ...ready } : item))
+      );
+      setPlaybackSession((prev) =>
+        prev?.queue?.length
+          ? {
+              ...prev,
+              queue: prev.queue.map((item, idx) => (idx === nextIdx ? { ...item, ...ready } : item))
+            }
+          : prev
+      );
+      return { track: ready, index: nextIdx };
+    } catch {
+      return null;
+    } finally {
+      if (prefetchingIdxRef.current === nextIdx) {
+        prefetchingIdxRef.current = -1;
+      }
+    }
+  }, [playerQueue, playerIndex, autoAdvance, loopQueue, ensureTrackPlayable]);
+
   const playNext = useCallback(async () => {
     if (!playerQueue.length) return;
     const nextIdx = playerIndex + 1;
@@ -2013,7 +2141,7 @@ export function AppProvider({ children }) {
   const exportFullBackupJson = useCallback(() => {
     const payload = {
       app: 'SonarSync',
-      version: '2.0',
+      version: '2.4',
       exportedAt: new Date().toISOString(),
       theme,
       themeModesMap,
@@ -2025,6 +2153,7 @@ export function AppProvider({ children }) {
       config,
       crateState,
       myListsState,
+      trackMetaCache,
       resolvedUrlCache,
       playbackSession,
       history,
@@ -2077,6 +2206,7 @@ export function AppProvider({ children }) {
       if (parsed.config) setConfig((prev) => ({ ...prev, ...parsed.config }));
       if (parsed.crateState?.crates?.length) setCrateState(parsed.crateState);
       if (parsed.myListsState?.lists?.length) setMyListsState(normalizeMyLists(parsed.myListsState));
+      if (parsed.trackMetaCache) setTrackMetaCache(parsed.trackMetaCache);
       if (parsed.resolvedUrlCache) setResolvedUrlCache(parsed.resolvedUrlCache);
       if (parsed.playbackSession?.queue) setPlaybackSession(parsed.playbackSession);
       if (Array.isArray(parsed.history)) setHistory(parsed.history);
@@ -2154,6 +2284,8 @@ export function AppProvider({ children }) {
         workerFetch,
         propagateResolvedUrl,
         propagateTrackMetadata,
+        trackMetaCache,
+        lookupCachedTrackMeta,
         resolvedUrlCache,
         lookupResolvedYtMatch,
         syncStatus,
@@ -2226,6 +2358,7 @@ export function AppProvider({ children }) {
         playQueueAt,
         playNext,
         playPrev,
+        prefetchNextTrack,
         stopPlayback,
         playbackSession,
         resumePlaybackSession,

@@ -16,7 +16,8 @@ import {
   Loader2,
   Filter,
   RotateCcw,
-  Lock
+  Lock,
+  ArrowUpDown
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -62,6 +63,8 @@ export default function MyListsPanel({ onBackToSearch }) {
   const [filterYear, setFilterYear] = useState('all');
   const [filterGenre, setFilterGenre] = useState('all');
   const [filterSearch, setFilterSearch] = useState('');
+  const [sortBy, setSortBy] = useState('default');
+  const [enrichingListMeta, setEnrichingListMeta] = useState(false);
 
   const [resolvingUrls, setResolvingUrls] = useState(false);
 
@@ -76,6 +79,7 @@ export default function MyListsPanel({ onBackToSearch }) {
     setFilterYear('all');
     setFilterGenre('all');
     setFilterSearch('');
+    setSortBy('default');
   }, [activeMyListObj?.id]);
 
   // Auto-enrich Year & Genre silently in background for any saved tracks missing metadata!
@@ -85,14 +89,16 @@ export default function MyListsPanel({ onBackToSearch }) {
     let cancelled = false;
 
     (async () => {
-      const slice = missingMeta.slice(0, 25).map((t) => ({
+      for (let i = 0; i < missingMeta.length; i += 20) {
+        if (cancelled) break;
+        const slice = missingMeta.slice(i, i + 20).map((t) => ({
         id: t.id,
         spotifyTrackId: t.spotifyTrackId || '',
         title: t.title,
         artist: t.artist
       }));
-      try {
-        const res = await workerFetch('/api/covers/hydrate', {
+        try {
+          const res = await workerFetch('/api/covers/hydrate', {
           method: 'POST',
           body: JSON.stringify({ tracks: slice })
         });
@@ -105,10 +111,13 @@ export default function MyListsPanel({ onBackToSearch }) {
             byNorm[nk] = metaMap[item.id];
           }
         }
-        if (Object.keys(byNorm).length > 0) {
-          propagateTrackMetadata(byNorm);
+          if (Object.keys(byNorm).length > 0) {
+            propagateTrackMetadata(byNorm);
+          }
+        } catch {
+          break;
         }
-      } catch {}
+      }
     })();
 
     return () => {
@@ -144,7 +153,7 @@ export default function MyListsPanel({ onBackToSearch }) {
   // Filtered tracks according to Artist, Year, Genre & Text query
   const filteredTracks = useMemo(() => {
     const q = filterSearch.trim().toLowerCase();
-    return tracks.filter((t) => {
+    const base = tracks.filter((t) => {
       if (filterArtist !== 'all') {
         const parts = String(t.artist || '')
           .split(',')
@@ -163,16 +172,62 @@ export default function MyListsPanel({ onBackToSearch }) {
       }
       return true;
     });
-  }, [tracks, filterArtist, filterYear, filterGenre, filterSearch]);
+    if (sortBy === 'default') return base;
+    return [...base].sort((a, b) => {
+      if (sortBy === 'year-desc') return (b.year || '0000').localeCompare(a.year || '0000');
+      if (sortBy === 'year-asc') return (a.year || '9999').localeCompare(b.year || '9999');
+      if (sortBy === 'genre-asc') return (a.genre || 'zzz').localeCompare(b.genre || 'zzz', 'es', { sensitivity: 'base' });
+      if (sortBy === 'artist-asc') return (a.artist || '').localeCompare(b.artist || '', 'es', { sensitivity: 'base' });
+      if (sortBy === 'title-asc') return (a.title || '').localeCompare(b.title || '', 'es', { sensitivity: 'base' });
+      return 0;
+    });
+  }, [tracks, filterArtist, filterYear, filterGenre, filterSearch, sortBy]);
 
   const hasActiveFilters =
-    filterArtist !== 'all' || filterYear !== 'all' || filterGenre !== 'all' || Boolean(filterSearch.trim());
+    filterArtist !== 'all' || filterYear !== 'all' || filterGenre !== 'all' || Boolean(filterSearch.trim()) || sortBy !== 'default';
 
   const resetFilters = () => {
     setFilterArtist('all');
     setFilterYear('all');
     setFilterGenre('all');
     setFilterSearch('');
+    setSortBy('default');
+  };
+
+  const handleManualEnrichListMeta = async () => {
+    const missing = tracks.filter((t) => !t.year || !t.genre);
+    if (!missing.length) {
+      showToast('Todas las canciones de esta lista ya tienen Año y Género.', 'info');
+      return;
+    }
+    setEnrichingListMeta(true);
+    try {
+      for (let i = 0; i < missing.length; i += 20) {
+        const slice = missing.slice(i, i + 20).map((t) => ({
+          id: t.id,
+          spotifyTrackId: t.spotifyTrackId || '',
+          title: t.title,
+          artist: t.artist
+        }));
+        const res = await workerFetch('/api/covers/hydrate', {
+          method: 'POST',
+          body: JSON.stringify({ tracks: slice })
+        });
+        const metaMap = res.meta || {};
+        const byNorm = {};
+        for (const item of slice) {
+          if (metaMap[item.id]) {
+            byNorm[`${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`] = metaMap[item.id];
+          }
+        }
+        if (Object.keys(byNorm).length > 0) propagateTrackMetadata(byNorm);
+      }
+      showToast('Año y Género completados en tu lista', 'success');
+    } catch (err) {
+      showToast(`Error consultando metadatos: ${err.message}`, 'error');
+    } finally {
+      setEnrichingListMeta(false);
+    }
   };
 
   const handleCreate = (e) => {
@@ -556,6 +611,42 @@ export default function MyListsPanel({ onBackToSearch }) {
               </option>
             ))}
           </select>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full theme-elevated">
+            <ArrowUpDown className="w-3.5 h-3.5 opacity-70" style={{ color: 'var(--accent-primary)' }} />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="bg-transparent font-semibold focus:outline-none cursor-pointer"
+            >
+              <option value="default" className="bg-neutral-900 text-white">Ordenar: Original</option>
+              <option value="year-desc" className="bg-neutral-900 text-white">Año (Más recientes)</option>
+              <option value="year-asc" className="bg-neutral-900 text-white">Año (Más antiguos)</option>
+              <option value="genre-asc" className="bg-neutral-900 text-white">Género (A → Z)</option>
+              <option value="artist-asc" className="bg-neutral-900 text-white">Artista (A → Z)</option>
+              <option value="title-asc" className="bg-neutral-900 text-white">Título (A → Z)</option>
+            </select>
+          </div>
+
+          {tracks.some((t) => !t.year || !t.genre) && (
+            <button
+              type="button"
+              onClick={handleManualEnrichListMeta}
+              disabled={enrichingListMeta}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold theme-elevated flex items-center gap-1.5 ml-auto"
+            >
+              {enrichingListMeta ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+              )}
+              <span>
+                {enrichingListMeta
+                  ? 'Completando Año/Género…'
+                  : `Completar Año/Género (${tracks.filter((t) => !t.year || !t.genre).length})`}
+              </span>
+            </button>
+          )}
 
           {hasActiveFilters && (
             <button

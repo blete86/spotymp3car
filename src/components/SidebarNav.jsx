@@ -106,7 +106,7 @@ export default function SidebarNav({ activeTab, onNavigate }) {
               <span className="font-extrabold text-lg tracking-tight block leading-none">
                 Sonar<span className="accent-gradient-text" style={{ color: 'var(--accent-primary)' }}>Sync</span>
               </span>
-              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v2.3</span>
+              <span className="block text-[10px] font-mono opacity-55 mt-0.5">STUDIO v2.4</span>
             </div>
           </div>
 

@@ -176,7 +176,7 @@ export async function cleanUnnecessaryStorage({ trimSearchedHistory = true } = {
     try {
       const names = await caches.keys();
       for (const n of names) {
-        if (n !== 'sonarsync-v2.3') {
+        if (n !== 'sonarsync-v2.4') {
           await caches.delete(n);
           removedItems += 1;
         }

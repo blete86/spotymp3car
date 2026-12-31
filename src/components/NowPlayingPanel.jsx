@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Radio,
   Play,
@@ -17,6 +17,8 @@ import { useApp } from '../context/AppContext';
 
 export default function NowPlayingPanel({ onBackToSearch }) {
   const {
+    workerFetch,
+    propagateTrackMetadata,
     playbackSession,
     playerQueue,
     playerIndex,
@@ -35,6 +37,47 @@ export default function NowPlayingPanel({ onBackToSearch }) {
   const [viewMode, setViewMode] = useState('all'); // 'all' | 'upcoming' | 'played'
 
   const queue = playbackSession?.queue || [];
+
+  // Auto-enrich Year & Genre silently in background for active Reproducción queue
+  useEffect(() => {
+    const missing = queue.filter((t) => !t.year || !t.genre);
+    if (!missing.length) return;
+    let cancelled = false;
+
+    (async () => {
+      for (let i = 0; i < missing.length; i += 20) {
+        if (cancelled) break;
+        const slice = missing.slice(i, i + 20).map((t, idx) => ({
+          id: t.id || `np-${i + idx}`,
+          spotifyTrackId: t.spotifyTrackId || '',
+          title: t.title,
+          artist: t.artist
+        }));
+        try {
+          const res = await workerFetch('/api/covers/hydrate', {
+            method: 'POST',
+            body: JSON.stringify({ tracks: slice })
+          });
+          if (cancelled) break;
+          const metaMap = res.meta || {};
+          const byNorm = {};
+          for (const item of slice) {
+            if (metaMap[item.id]) {
+              byNorm[`${(item.artist || '').trim().toLowerCase()}::${(item.title || '').trim().toLowerCase()}`] =
+                metaMap[item.id];
+            }
+          }
+          if (Object.keys(byNorm).length > 0) propagateTrackMetadata(byNorm);
+        } catch {
+          break;
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [queue.length, workerFetch, propagateTrackMetadata]); // eslint-disable-line
   const activeIdx =
     playerIndex >= 0 && playerQueue.length === queue.length
       ? playerIndex

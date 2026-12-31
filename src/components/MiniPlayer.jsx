@@ -11,7 +11,8 @@ import {
   ChevronUp,
   ChevronDown,
   Disc3,
-  Heart
+  Heart,
+  Zap
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -34,6 +35,7 @@ export default function MiniPlayer() {
     setLoopQueue,
     playNext,
     playPrev,
+    prefetchNextTrack,
     stopPlayback,
     addListeningMinutes,
     isFavoriteTrack,
@@ -45,19 +47,26 @@ export default function MiniPlayer() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [isSeeking, setIsSeeking] = useState(false);
+  const [preloadedNextTitle, setPreloadedNextTitle] = useState('');
 
   const ytPlayerRef = useRef(null);
+  const preloadPlayerRef = useRef(null);
+  const prefetchedForIndexRef = useRef(-1);
+
   const containerId = 'sonarsync-yt-deck-iframe';
+  const preloadContainerId = 'sonarsync-yt-preload-iframe';
 
   const currentTrack =
     playerIndex >= 0 && playerIndex < playerQueue.length ? playerQueue[playerIndex] : null;
 
   const autoAdvanceRef = useRef(autoAdvance);
   const playNextRef = useRef(playNext);
+  const prefetchNextRef = useRef(prefetchNextTrack);
   useEffect(() => {
     autoAdvanceRef.current = autoAdvance;
     playNextRef.current = playNext;
-  }, [autoAdvance, playNext]);
+    prefetchNextRef.current = prefetchNextTrack;
+  }, [autoAdvance, playNext, prefetchNextTrack]);
 
   // Load YouTube IFrame API script once
   useEffect(() => {
@@ -70,7 +79,40 @@ export default function MiniPlayer() {
     }
   }, []);
 
-  // Destroy YT player cleanly when stopped (`currentTrack === null`)
+  // Warm-cue a videoId inside a hidden secondary YouTube IFrame so manifest & connection are pre-warmed
+  const cueInHiddenPreloader = (nextVideoId) => {
+    if (!nextVideoId || !window.YT || !window.YT.Player) return;
+    try {
+      if (preloadPlayerRef.current && typeof preloadPlayerRef.current.cueVideoById === 'function') {
+        preloadPlayerRef.current.cueVideoById(nextVideoId);
+        return;
+      }
+      if (document.getElementById(preloadContainerId)) {
+        preloadPlayerRef.current = new window.YT.Player(preloadContainerId, {
+          height: '90',
+          width: '160',
+          videoId: nextVideoId,
+          playerVars: {
+            autoplay: 0,
+            controls: 0,
+            mute: 1,
+            playsinline: 1,
+            rel: 0
+          },
+          events: {
+            onReady: (e) => {
+              try {
+                e.target.mute?.();
+                e.target.cueVideoById?.(nextVideoId);
+              } catch {}
+            }
+          }
+        });
+      }
+    } catch {}
+  };
+
+  // Destroy YT players cleanly when stopped (`currentTrack === null`)
   useEffect(() => {
     if (!currentTrack) {
       if (ytPlayerRef.current) {
@@ -80,6 +122,15 @@ export default function MiniPlayer() {
         } catch {}
         ytPlayerRef.current = null;
       }
+      if (preloadPlayerRef.current) {
+        try {
+          preloadPlayerRef.current.stopVideo?.();
+          preloadPlayerRef.current.destroy?.();
+        } catch {}
+        preloadPlayerRef.current = null;
+      }
+      prefetchedForIndexRef.current = -1;
+      setPreloadedNextTitle('');
       setCurrentTime(0);
       setDuration(0);
       setShowVideo(false);
@@ -88,6 +139,8 @@ export default function MiniPlayer() {
 
     let cancelled = false;
     setCurrentTime(0);
+    setPreloadedNextTitle('');
+    prefetchedForIndexRef.current = -1;
 
     const initOrLoad = () => {
       if (cancelled) return;
@@ -130,7 +183,7 @@ export default function MiniPlayer() {
           }
         });
       } else {
-        setTimeout(initOrLoad, 220);
+        setTimeout(initOrLoad, 200);
       }
     };
 
@@ -140,23 +193,40 @@ export default function MiniPlayer() {
     };
   }, [currentTrack?.videoId, currentTrack, setIsPlaying]);
 
-  // Poll playback progress every 350ms while playing for smooth seek bar
+  // Poll playback progress every 350ms + trigger 10-SECOND LOOKAHEAD PRELOAD!
   useEffect(() => {
     if (!currentTrack) return;
-    const timer = setInterval(() => {
+    const timer = setInterval(async () => {
       if (isSeeking) return;
       const p = ytPlayerRef.current;
       if (p && typeof p.getCurrentTime === 'function') {
         try {
           const cur = p.getCurrentTime() || 0;
-          const dur = p.getDuration?.() || (currentTrack.durationMs ? currentTrack.durationMs / 1000 : 0);
+          const dur =
+            p.getDuration?.() || (currentTrack.durationMs ? currentTrack.durationMs / 1000 : 0);
           setCurrentTime(cur);
           if (dur > 0) setDuration(dur);
+
+          // 10-Second Lookahead Prefetch & Hidden Warm Buffer
+          if (
+            autoAdvanceRef.current &&
+            dur > 14 &&
+            cur > 0 &&
+            dur - cur <= 10.5 &&
+            prefetchedForIndexRef.current !== playerIndex
+          ) {
+            prefetchedForIndexRef.current = playerIndex;
+            const res = await prefetchNextRef.current?.();
+            if (res?.track?.videoId) {
+              setPreloadedNextTitle(res.track.title || 'Siguiente pista');
+              cueInHiddenPreloader(res.track.videoId);
+            }
+          }
         } catch {}
       }
     }, 350);
     return () => clearInterval(timer);
-  }, [currentTrack, isSeeking]);
+  }, [currentTrack, isSeeking, playerIndex]);
 
   // Zero-API local listening time accumulator (+0.25 min every 15s while actually playing)
   useEffect(() => {
@@ -167,7 +237,6 @@ export default function MiniPlayer() {
     return () => clearInterval(t);
   }, [currentTrack, isPlaying, addListeningMinutes]);
 
-  // ONLY RENDER WHEN PLAYBACK IS ACTIVE!
   if (!currentTrack) {
     return null;
   }
@@ -194,6 +263,13 @@ export default function MiniPlayer() {
       } catch {}
       ytPlayerRef.current = null;
     }
+    if (preloadPlayerRef.current) {
+      try {
+        preloadPlayerRef.current.stopVideo?.();
+        preloadPlayerRef.current.destroy?.();
+      } catch {}
+      preloadPlayerRef.current = null;
+    }
     stopPlayback();
   };
 
@@ -218,6 +294,11 @@ export default function MiniPlayer() {
 
   return (
     <>
+      {/* Hidden 1x1 Warm-Buffer IFrame for 10s Lookahead Preloading */}
+      <div className="fixed -left-[9999px] bottom-0 w-1 h-1 opacity-0 pointer-events-none overflow-hidden">
+        <div id={preloadContainerId} />
+      </div>
+
       {/* Expandable Floating Video Window */}
       <div
         className={`fixed right-4 bottom-24 z-40 rounded-2xl overflow-hidden shadow-2xl border transition-all duration-300 ${
@@ -233,7 +314,7 @@ export default function MiniPlayer() {
         <div id={containerId} className="w-full h-full" />
       </div>
 
-      {/* PLAYBACK CONTROL DECK (WITH SEEK PROGRESS BAR & STOP BUTTON) */}
+      {/* PLAYBACK CONTROL DECK */}
       <div
         className="fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-2xl px-3 sm:px-6 py-2.5 flex flex-col gap-1.5 animate-reveal"
         style={{
@@ -241,7 +322,7 @@ export default function MiniPlayer() {
           borderColor: 'var(--border-color)'
         }}
       >
-        {/* Top Interactive Song Progress / Seek Bar */}
+        {/* Top Interactive Song Progress / Seek Bar + Preloaded Next Indicator */}
         <div className="max-w-5xl w-full mx-auto flex items-center gap-2.5 text-[11px] font-mono">
           <span className="w-10 text-right opacity-75">{formatTimeSec(currentTime)}</span>
           <input
@@ -258,11 +339,20 @@ export default function MiniPlayer() {
             }}
           />
           <span className="w-10 opacity-75">{formatTimeSec(effectiveDuration)}</span>
+
+          {preloadedNextTitle && (
+            <span
+              title={`Precargada lista para sonar sin espera: ${preloadedNextTitle}`}
+              className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-emerald-500/15 text-emerald-400 max-w-[190px] truncate animate-reveal"
+            >
+              <Zap className="w-3 h-3 shrink-0 fill-current" />
+              <span className="truncate">Lista: {preloadedNextTitle}</span>
+            </span>
+          )}
         </div>
 
         {/* Bottom Controls Row */}
         <div className="flex items-center justify-between gap-3">
-          {/* Left: Track Info (Click to open full Reproducción queue view!) */}
           <div
             onClick={() => navigateSection('playing', true)}
             title="Ver cola completa en la sección Reproducción"
@@ -296,7 +386,6 @@ export default function MiniPlayer() {
             </div>
           </div>
 
-          {/* Direct Heart -> Favoritas */}
           <button
             type="button"
             onClick={() => toggleFavoriteTrack(currentTrack)}
@@ -311,7 +400,6 @@ export default function MiniPlayer() {
             />
           </button>
 
-          {/* Center: Prev / Play-Pause / STOP / Next */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -339,7 +427,7 @@ export default function MiniPlayer() {
             <button
               type="button"
               onClick={handleStopAll}
-              title="Detener reproducción y cerrar cuadro de mandos"
+              title="Detener reproducción y cerrar cuadro de mandos (conserva la lista en Reproducción)"
               className="p-2.5 rounded-full bg-red-500/15 text-red-400 hover:bg-red-500 hover:text-white transition"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
@@ -356,14 +444,13 @@ export default function MiniPlayer() {
             </button>
           </div>
 
-          {/* Right: Auto-Next, Loop, Video Toggle */}
           <div className="flex items-center justify-end gap-1.5 sm:gap-2 flex-1">
             <button
               type="button"
               onClick={() => setAutoAdvance((a) => !a)}
               title={
                 autoAdvance
-                  ? 'Reproducción continua ACTIVA: al terminar pasa a la siguiente canción'
+                  ? 'Reproducción continua ACTIVA (precarga automática 10 s antes de terminar)'
                   : 'Reproducción única: se detiene al terminar esta canción'
               }
               className={`px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 transition ${
