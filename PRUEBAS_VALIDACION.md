@@ -1,6 +1,6 @@
 # Plan de Pruebas de Validación Autoincremental (`TEST_PLAN`) — SonarSync + CarAudio Fixer
 
-> **Regla de mantenimiento:** Este plan de pruebas es estrictamente acumulativo. Conserva la regresión completa desde `v1.0` hasta `v2.4` junto con la batería oficial de pruebas de `CarAudio Fixer` integrado.
+> **Regla de mantenimiento:** Este plan de pruebas es estrictamente acumulativo. Conserva la regresión completa desde `v1.0` hasta `v2.5` junto con la batería oficial de pruebas de `CarAudio Fixer` integrado.
 
 ---
 
@@ -15,7 +15,7 @@
 - [ ] **P6 (Contenedores JD sin tipo "Otros"):** `.crawljob` en `folderwatch` y `.rsdf` en *Cargar contenedor* detectan los flujos reales `.mp4`/`.m4a` en JDownloader 2.
 - [ ] **P7 (Pool Multi-API Cloudflare + Web):** En *Ajustes* se listan las claves `CF#1..N`, se suman sin duplicar las `WEB#1..N` y el contador diario persiste al recargar.
 
-## Bloque III — Nuevas Pruebas de Interfaz, Playlists +100, Artistas y Fondos (v2.4)
+## Bloque III — Nuevas Pruebas de Interfaz, Playlists +100, Artistas y Fondos (v2.5)
 - [ ] **P8 (Corrección de Solapamientos y Sidebar Siempre Visible en `Melodies Stream`):**
   - Verificar que el interruptor Sol/Luna queda perfectamente alineado dentro del ancho de la barra lateral sin pisar la línea divisoria vertical (tanto en modo oscuro como claro).
   - Abrir el desplegable de temas desde abajo a la izquierda en *Melodies*: debe desplegarse **hacia arriba y alineado a la izquierda**, sin cortarse jamás fuera de la pantalla.
@@ -32,7 +32,7 @@
 - [ ] **P13 (10 Fondos Atmosféricos "Efecto Turbio" + Predeterminado):**
   - Desde el desplegable de temas (pestaña *Fondos (10)*) o desde *Ajustes*, alternar entre los 10 fondos musicales (*Consola Analógica*, *Escenario & Directo*, *Estudio Mastering DAW*, *Cabina DJ Jogwheel*, etc.) y el *Fondo predeterminado del tema*, comprobando contraste y legibilidad.
 
-## Bloque IV — Edición en Bandejas, Confirmaciones, `Mis Listas` y Cuadro de Mandos (v2.4)
+## Bloque IV — Edición en Bandejas, Confirmaciones, `Mis Listas` y Cuadro de Mandos (v2.5)
 - [ ] **P14 (Edición Completa de Nombres en Bandejas):** En *Bandejas JD*, pulsar el icono del lápiz para editar el nombre de la **bandeja**, el nombre de un **álbum/playlist** y el **artista/título de una canción individual**, verificando que los cambios se guardan inmediatamente.
 - [ ] **P15 (Confirmación Obligatoria al Borrar o Vaciar):** Intentar vaciar una bandeja, quitar un álbum, borrar una lista de *Mis Listas*, vaciar el *Historial* o limpiar la cola de *CarAudio USB*: en **todos** los casos debe abrirse primero el diálogo modal de confirmación con opción de *Cancelar*.
 - [ ] **P16 (Sección `Mis Listas`, Historial Claro y Conservación Permanente de URLs):**
@@ -45,12 +45,12 @@
 
 ## Bloque V — Validación Completa de `CarAudio USB` Integrado (`CarAudio Fixer v1.1.0`)
 - [ ] **P18 / TP-CAR-01 (Cero Tráfico a Servidores y Funcionamiento Offline):** Abrir `DevTools → Network`, entrar en la pestaña **CarAudio USB**, pulsar **"Pista de prueba con fallos"**, repararla y descargar el ZIP: verificar **0 subidas** a servidores externos (100 % en navegador).
-- [ ] **P19 / TP-CAR-02 (Detección de Falsos MP3, VBR, 48 kHz e ID3v2.4):** Verificar que la pista de prueba detecta `WAV / RIFF`, `48000 Hz` y símbolos/emojis en el nombre, proponiendo `Cancion Exito 1 Falso MP3 48kHz.mp3`.
-- [ ] **P20 / TP-CAR-03 (Recodificación Web Worker a MP3 CBR 44.1 kHz + ID3v2.4):** Pulsar **Reparar pista** (192 kbps CBR), escucharla en el reproductor integrado, descargar el `.mp3` y volver a arrastrarlo a la zona de carga: debe marcar **`Estándar compatible`** (`MP3 MPEG-1 Layer III`, `44100 Hz`, `CBR ~192 kbps`, `ID3v2.4.0`) con 0 incompatibilidades.
+- [ ] **P19 / TP-CAR-02 (Detección de Falsos MP3, VBR, 48 kHz e ID3v2.5):** Verificar que la pista de prueba detecta `WAV / RIFF`, `48000 Hz` y símbolos/emojis en el nombre, proponiendo `Cancion Exito 1 Falso MP3 48kHz.mp3`.
+- [ ] **P20 / TP-CAR-03 (Recodificación Web Worker a MP3 CBR 44.1 kHz + ID3v2.5):** Pulsar **Reparar pista** (192 kbps CBR), escucharla en el reproductor integrado, descargar el `.mp3` y volver a arrastrarlo a la zona de carga: debe marcar **`Estándar compatible`** (`MP3 MPEG-1 Layer III`, `44100 Hz`, `CBR ~192 kbps`, `ID3v2.5.0`) con 0 incompatibilidades.
 - [ ] **P21 / TP-CAR-04 (Seleccionar Carpeta USB y Empaquetado ZIP Nativo):** Probar *Seleccionar carpeta USB* y *Descargar ZIP para USB*, comprobando que `USB_Auto_MP3_Reparados.zip` descomprime sin errores de CRC32 y adapta su estética a los 6 temas de SonarSync.
 
 
-## Bloque VI — Nuevas Validaciones v2.4 (Fotografías HD, Barra de Avance/Stop, Degradados, Portadas por Canción, IndexedDB y Botón Atrás)
+## Bloque VI — Nuevas Validaciones v2.5 (Fotografías HD, Barra de Avance/Stop, Degradados, Portadas por Canción, IndexedDB y Botón Atrás)
 - [ ] **P22 (10 Fondos Fotográficos Realistas Visibles en Todos los Temas):**
   - Abrir el desplegable superior/lateral → pestaña **Fondos** (o ir a *Ajustes*) y seleccionar cualquiera de las 10 fotografías realistas (*01 Consola de Grabación*, *04 Cabina DJ & Pads RGB*, *10 Amplificador de Válvulas*, etc.).
   - Comprobar que la fotografía se ve nítida en segundo plano en cualquiera de los 6 temas y ajustar el control deslizante de *Velo ahumado* en *Ajustes*.
@@ -73,7 +73,7 @@
   - En *Ajustes → Base de Datos Local IndexedDB*, revisar la barra de espacio usado (`IndexedDB` + `LocalStorage`), pulsar **Hacer Persistente IndexedDB**, probar **Limpiar archivos y cachés innecesarias**, pulsar **Exportar Configuración (.JSON)** y volver a cargarla con **Importar Configuración (.JSON)** verificando que restaura temas, colores, listas, bandejas e historial.
 
 
-## Bloque VII — Nuevas Validaciones v2.4 (Fondos por Tema + Drag & Drop, Sidebar Difuminada, Banner Spotify sin Duplicados, Carátulas Multi-Motor y Auto-Sync)
+## Bloque VII — Nuevas Validaciones v2.5 (Fondos por Tema + Drag & Drop, Sidebar Difuminada, Banner Spotify sin Duplicados, Carátulas Multi-Motor y Auto-Sync)
 - [ ] **P30 (Fondos Independientes por Tema + Subida Arrastrando Imágenes):**
   - Asignar un fondo fotográfico en *Melodies Stream*, cambiar a *Nocturna Live Club* y asignar otro distinto (o subir una foto propia arrastrándola al recuadro de *Fondos*): al alternar entre ambos temas cada uno conserva su fondo propio.
 - [ ] **P31 (Sidebar Izquierda Ultra-Difuminada Editable + Todos los Iconos con Color en `Melodies`):**
@@ -89,10 +89,10 @@
 - [ ] **P35 (Banner Panorámico de Artista Estilo Spotify sin Duplicar Imagen ni Título):**
   - Pegar `https://open.spotify.com/intl-es/artist/66ihevNkSYNzRAl44dx6jJ` y pulsar **Explorar Spotify**: debe mostrarse **un único banner panorámico superior** con *Verificado/a por Spotify*, nombre grande y oyentes mensuales, y debajo directamente la fila *Populares* con las canciones (sin volver a repetir la foto cuadrada ni el título *Carín León — Spotify PlayList*).
 - [ ] **P36 (Carátulas Individuales Distintas en Canciones de Artista y Playlists):**
-  - En esa misma lista de *Carín León* o en una playlist pública, verificar que tras actualizar `worker/worker.js` a la `v2.4` cada canción muestra su **propia carátula individual** (*El Comienzo* en *QUE VUELVAS*, portada de *Según Quién*, *Primera Cita*, etc.) gracias a la triple cascada `Spotify oEmbed` → `Deezer` → `iTunes`.
+  - En esa misma lista de *Carín León* o en una playlist pública, verificar que tras actualizar `worker/worker.js` a la `v2.5` cada canción muestra su **propia carátula individual** (*El Comienzo* en *QUE VUELVAS*, portada de *Según Quién*, *Primera Cita*, etc.) gracias a la triple cascada `Spotify oEmbed` → `Deezer` → `iTunes`.
 
 
-## Bloque VIII — Nuevas Validaciones v2.4 (Oscurecimiento/Modo por Tema, Cabecera Clásica de Artista, Carga Instantánea + Portadas en 2º Plano, Portadas HD de Playlist y Nube Sync 10 Min)
+## Bloque VIII — Nuevas Validaciones v2.5 (Oscurecimiento/Modo por Tema, Cabecera Clásica de Artista, Carga Instantánea + Portadas en 2º Plano, Portadas HD de Playlist y Nube Sync 10 Min)
 - [ ] **P37 (Oscurecimiento y Modo Oscuro/Claro Propios de Cada Tema — Fix `Daylight`):**
   - Poner un fondo en *Melodies Stream* con oscurecimiento al `30%` en modo *Oscuro*.
   - Cambiar al tema *Daylight Hi-Fi* (que se abre en modo *Claro*) y poner otro fondo con oscurecimiento al `70%`.
@@ -103,12 +103,12 @@
   - Pegar una URL de artista o playlist de Spotify: verificar que la lista completa de canciones aparece **de inmediato** con la portada principal y, en los segundos siguientes, cada fila va actualizando su propia carátula individual en segundo plano.
   - Volver a cargar esa misma URL y comprobar que las carátulas aparecen al instante desde el diccionario ligero de URLs, verificando en *Ajustes → IndexedDB* que el espacio ocupado apenas varía unos pocos KB.
 - [ ] **P40 (Portada Principal de Playlist en Alta Resolución Nítida):**
-  - Cargar una playlist con portada personalizada (como *FLAMENKITO 2027*) tras desplegar `worker/worker.js` v2.4 y comprobar que la carátula grande superior se ve nítida en alta resolución (`640x640`) y no turbia/pixelada.
+  - Cargar una playlist con portada personalizada (como *FLAMENKITO 2027*) tras desplegar `worker/worker.js` v2.5 y comprobar que la carátula grande superior se ve nítida en alta resolución (`640x640`) y no turbia/pixelada.
 - [ ] **P41 (Icono de Nube con Punto de Estado y Auto-Sync cada 10 Minutos):**
   - Comprobar que el botón de sincronización es únicamente una **nube sin texto con un puntito de estado**: verde al entrar, cambia a **ámbar** cuando modificas una lista/bandeja (sin lanzar peticiones continuas al servidor, sincronizando solo cada 10 minutos si hubo cambios) y vuelve a **verde** al pulsar la nube manualmente.
 
 
-## Bloque IX — Nuevas Validaciones v2.4 (Cabecera Unificada de Artista con Foto Redonda y Caché Instantánea No-Bloqueante)
+## Bloque IX — Nuevas Validaciones v2.5 (Cabecera Unificada de Artista con Foto Redonda y Caché Instantánea No-Bloqueante)
 - [ ] **P42 (Cabecera de Artista Estilo Playlist con Foto Redonda del Mismo Tamaño):**
   - Buscar un artista o pegar `https://open.spotify.com/intl-es/artist/66ihevNkSYNzRAl44dx6jJ` y pulsar **Explorar Spotify**.
   - Verificar que aparece **una única cabecera** con la misma composición horizontal que las playlists: a la izquierda la foto del artista **redonda (`rounded-full`)** del mismo tamaño (`192×192 px` en escritorio) que la carátula cuadrada de las playlists; en el centro la etiqueta **`PERFIL DE ARTISTA`**, el nombre grande (`Carín León`) y debajo **`10 éxitos en PlayList • 148 publicaciones en discografía`**; y a la derecha los 4 botones organizados en dos filas (*Escuchar* + *Buscar Enlaces YouTube* arriba; *A Mis Listas...* + *A Bandeja JD...* abajo).
@@ -118,7 +118,7 @@
   - Volver a cargar esa misma canción, artista o playlist: comprobar que tanto las pistas como sus portadas individuales ya almacenadas se pintan de forma inmediata (`0 ms` desde el diccionario de URLs + caché HTTP del Service Worker) sin bloquear la interfaz ni aumentar el tamaño de IndexedDB.
 
 
-## Bloque X — Nuevas Validaciones v2.4 (Dashboard, Presentación Animada SonarSync Wrapped y Búsqueda de Playlists con Icono de Origen)
+## Bloque X — Nuevas Validaciones v2.5 (Dashboard, Presentación Animada SonarSync Wrapped y Búsqueda de Playlists con Icono de Origen)
 - [ ] **P44 (Búsqueda de Playlists por Texto + Icono `Spotify`/`Deezer` + Aviso Compacto):**
   - Escribir `flamenco pop` en el buscador: comprobar que ya en el desplegable en vivo aparece la sección **Playlists / Listas** con su portada, número de pistas y el pequeño icono de origen (**Spotify** o **Deezer**), y que si Spotify limita la búsqueda anónima de texto aparece únicamente el indicador compacto `Spotify texto limitado · listas vía Deezer` en la cabecera sin ocupar filas extra.
   - Pulsar **Explorar** (o `Enter`) con `flamenco pop`: comprobar que se abre la vista completa de resultados con pestañas (`Todo`, `Playlists / Listas`, `Álbumes`, `Canciones`, `Artistas`) y que al pinchar cualquier playlist se cargan todas sus canciones listas para escuchar o enviar a JDownloader.
@@ -130,7 +130,7 @@
   - Verificar que se abre la presentación animada a pantalla completa con fondos fotográficos realistas en movimiento suave, 5 diapositivas con barras de progreso superiores, controles de *Pausa*, *Anterior / Siguiente*, botón de altavoz para sonar tu #1 y en la última diapositiva pulsar **Descargar Mi Tarjeta Wrapped (.PNG)** comprobando que exporta el póster en alta resolución.
 
 
-## Bloque XI — Nuevas Validaciones v2.4 (Enlace Persistente al Reproducir, Checks + Lista Fija Favoritas, Filtros Año/Género y Sección Reproducción)
+## Bloque XI — Nuevas Validaciones v2.5 (Enlace Persistente al Reproducir, Checks + Lista Fija Favoritas, Filtros Año/Género y Sección Reproducción)
 - [ ] **P47 (Enlace de YouTube Visible y Guardado al Reproducir sin Doble Petición):**
   - Cargar cualquier álbum o playlist nueva y, **sin** pulsar *Buscar Enlaces YouTube*, pulsar directamente el botón **Play (`▶`)** de una canción.
   - Comprobar que en cuanto empieza a sonar, en esa misma fila aparece automáticamente el título del vídeo de YouTube, el badge de precisión y el icono de enlace externo, y que si después pulsas *Buscar Enlaces YouTube* para todo el disco, esa canción **no** vuelve a pedirse una segunda vez.
@@ -148,12 +148,21 @@
   - Pulsar el botón rojo **`Stop` (`■`)** para cerrar la barra inferior, volver a entrar en **`Reproducción`** y pulsar **`Continuar desde #N`** comprobando que reanuda la lista exactamente en el punto donde se detuvo.
 
 
-## Bloque XII — Nuevas Validaciones v2.4 (Precarga Anticipada a 10 Segundos y Extracción Real de Año/Género con Ordenación)
+## Bloque XII — Nuevas Validaciones v2.5 (Precarga Anticipada a 10 Segundos y Extracción Real de Año/Género con Ordenación)
 - [ ] **P52 (Precarga Automática de la Siguiente Canción a Falta de 10 Segundos):**
   - Reproducir cualquier playlist o lista con **`Auto-Siguiente`** activado y adelantar la barra de progreso hasta que falten unos ~10 segundos para terminar la canción actual.
   - Verificar que en la parte derecha de la barra de progreso aparece la etiqueta verde **`⚡ Lista: <nombre de la siguiente canción>`** (y en la lista de canciones ya queda relleno su enlace de YouTube) y que al llegar al final pasa a la siguiente pista de forma inmediata.
-- [ ] **P53 (Extracción Real de Año y Género con el Nuevo Worker v2.4):**
-  - Tras desplegar `worker/worker.js` v2.4 en Cloudflare, cargar cualquier playlist de Spotify o Deezer (o entrar en una lista ya guardada en **Mis Listas** / **Reproducción**).
+- [ ] **P53 (Extracción Real de Año y Género con el Nuevo Worker v2.5):**
+  - Tras desplegar `worker/worker.js` v2.5 en Cloudflare, cargar cualquier playlist de Spotify o Deezer (o entrar en una lista ya guardada en **Mis Listas** / **Reproducción**).
   - Comprobar que las canciones van mostrando sus pastillas de **Año** (ej. `2023`, `2024`) y **Género** (ej. `Pop`, `Urbano latino`, `Dance`, `Flamenco`) junto a la duración, incluso si la portada ya estaba en caché de versiones anteriores (y probar el botón *Completar Año/Género* si quedaba alguna pista antigua sin enriquecer).
 - [ ] **P54 (Filtrar y Ordenar por Año, Género y Artista en Descubrir y Mis Listas):**
   - Tanto en una playlist abierta en **Descubrir** como dentro de **Mis Listas**, usar los selectores **Año**, **Género**, **Artista** y **Ordenar** (*Año más recientes / más antiguos*, *Género A → Z*, *Título A → Z*) verificando que el listado se reordena y filtra instantáneamente.
+
+
+## Bloque XIII — Nuevas Validaciones v2.5 (Fix Pantalla Vacía en URLs de Spotify, Persistencia tras `F5` y Botón `Anterior` a 0 Cuota)
+- [ ] **P55 (Carga Correcta de URLs de Spotify sin Pantalla Vacía):**
+  - Pegar cualquier URL de canción, álbum, playlist o artista de Spotify (ej. `https://open.spotify.com/intl-es/artist/66ihevNkSYNzRAl44dx6jJ` o una playlist) y pulsar **Explorar Spotify**: comprobar que aparece primero el esqueleto de carga y enseguida se renderiza la colección completa con todas sus canciones sin quedarse jamás la pantalla vacía.
+- [ ] **P56 (Permanencia en el Mismo Sitio al Refrescar la Web con `F5`):**
+  - Entrar en cualquier sección (por ejemplo **Mis Listas**, **Dashboard**, **CarAudio USB**, o abrir una playlist/artista dentro de **Descubrir**) y pulsar **`F5`** (o el botón Refrescar del navegador): verificar que al recargar sigues exactamente en esa misma sección o playlist abierta, sin enviarte al inicio vacío.
+- [ ] **P57 (Botón `Anterior` en el Reproductor — Re-escucha con 0 Tokens y 0 Basura en Disco):**
+  - Reproducir una playlist desde la pista #1, pasar a la pista #2 y pulsar el botón **`⏮ Anterior`**: comprobar que regresa instantáneamente a la pista #1 sin incrementar el contador **`API Hoy`** (0 peticiones de búsqueda) y verificar en *Ajustes → IndexedDB* que no se almacena ningún archivo pesado de audio o vídeo en el navegador.

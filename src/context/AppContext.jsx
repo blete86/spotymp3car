@@ -36,6 +36,7 @@ const STORAGE_KEYS = {
   TRACK_META_CACHE: 'sonarsync_track_meta_v1',
   RESOLVED_URLS: 'sonarsync_resolved_urls_v1',
   PLAYBACK_SESSION: 'sonarsync_playback_session_v1',
+  LAST_VIEW: 'sonarsync_last_view_v1',
   USER_STATS: 'sonarsync_user_stats_v1',
   QUOTA: 'sonarsync_quota_v3'
 };
@@ -98,7 +99,19 @@ function updateDynamicFavicon(primaryHex, secondaryHex, bgHex) {
 }
 
 export function AppProvider({ children }) {
-  const [activeTab, setActiveTab] = useState('workspace');
+  const initialSavedView = React.useMemo(() => {
+    try {
+      const hs = window.history?.state;
+      if (hs && hs.sonarCheckpoint && hs.activeTab) return hs;
+    } catch {}
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.LAST_VIEW));
+      if (raw && typeof raw === 'object') return raw;
+    } catch {}
+    return null;
+  }, []);
+
+  const [activeTab, setActiveTab] = useState(() => initialSavedView?.activeTab || 'workspace');
 
   const [theme, setThemeState] = useState(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.THEME) || localStorage.getItem('sonarsync_theme_v2');
@@ -421,24 +434,33 @@ export function AppProvider({ children }) {
     };
   });
 
-  // Workspace states
-  const [currentCollection, setCurrentCollection] = useState(null);
-  const [artistView, setArtistView] = useState(null);
-  const [discFilter, setDiscFilter] = useState('playlist');
+  // Workspace states (Restored seamlessly on F5 / Page Refresh from single overwriteable slot!)
+  const [currentCollection, setCurrentCollection] = useState(
+    () => initialSavedView?.currentCollection || null
+  );
+  const [artistView, setArtistView] = useState(() => initialSavedView?.artistView || null);
+  const [discFilter, setDiscFilter] = useState(() => initialSavedView?.discFilter || 'playlist');
   const [loadingCollection, setLoadingCollection] = useState(false);
   const [workspaceResetTick, setWorkspaceResetTick] = useState(0);
 
-  // Browser History Stack
+  // Browser History Stack + Single-Slot Refresh Persistence (Zero bloat: overwrites 1 key!)
   const isPoppingHistoryRef = useRef(false);
   const navSnapshotRef = useRef(null);
 
   useEffect(() => {
-    navSnapshotRef.current = {
+    const snap = {
+      sonarCheckpoint: true,
       activeTab,
       currentCollection,
       artistView,
       discFilter
     };
+    navSnapshotRef.current = snap;
+    try {
+      localStorage.setItem(STORAGE_KEYS.LAST_VIEW, JSON.stringify(snap));
+      // Keep current history entry up-to-date so F5 always reloads the latest hydrated tracks/URLs too!
+      window.history.replaceState(snap, '');
+    } catch {}
   }, [activeTab, currentCollection, artistView, discFilter]);
 
   const pushNavCheckpoint = useCallback((nextSnapshot) => {
@@ -468,10 +490,10 @@ export function AppProvider({ children }) {
         window.history.replaceState(
           {
             sonarCheckpoint: true,
-            activeTab: 'workspace',
-            currentCollection: null,
-            artistView: null,
-            discFilter: 'playlist'
+            activeTab: initialSavedView?.activeTab || 'workspace',
+            currentCollection: initialSavedView?.currentCollection || null,
+            artistView: initialSavedView?.artistView || null,
+            discFilter: initialSavedView?.discFilter || 'playlist'
           },
           ''
         );
@@ -1070,7 +1092,7 @@ export function AppProvider({ children }) {
 
         const backupPayload = {
           app: 'SonarSync',
-          version: '2.4',
+          version: '2.5',
           theme,
           themeModesMap,
           themeWallpapersMap: lightThemeWalls,
@@ -2070,9 +2092,16 @@ export function AppProvider({ children }) {
 
   const playPrev = useCallback(async () => {
     if (!playerQueue.length) return;
-    const prevIdx = playerIndex > 0 ? playerIndex - 1 : 0;
+    let prevIdx = 0;
+    if (playerIndex > 0) {
+      prevIdx = playerIndex - 1;
+    } else if (loopQueue && playerQueue.length > 1) {
+      prevIdx = playerQueue.length - 1;
+    } else {
+      prevIdx = 0;
+    }
     await playQueueAt(playerQueue, prevIdx);
-  }, [playerQueue, playerIndex, playQueueAt]);
+  }, [playerQueue, playerIndex, loopQueue, playQueueAt]);
 
   // STOP hides the bottom MiniPlayer bar, while preserving `playbackSession` in the Reproducción section ready to continue!
   const stopPlayback = useCallback(() => {
@@ -2141,7 +2170,7 @@ export function AppProvider({ children }) {
   const exportFullBackupJson = useCallback(() => {
     const payload = {
       app: 'SonarSync',
-      version: '2.4',
+      version: '2.5',
       exportedAt: new Date().toISOString(),
       theme,
       themeModesMap,

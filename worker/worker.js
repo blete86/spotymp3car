@@ -1,5 +1,5 @@
 /**
- * SONARSYNC CLOUDFLARE WORKER (v2.4)
+ * SONARSYNC CLOUDFLARE WORKER (v2.5)
  * Listo para copiar y pegar directamente en el editor web de dash.cloudflare.com
  *
  * Variables en Settings -> Variables and Secrets de tu Worker:
@@ -24,7 +24,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/' || url.pathname === '/health') {
-      return jsonResponse({ service: 'SonarSync Worker v2.4', status: 'online' }, 200, corsHeaders);
+      return jsonResponse({ service: 'SonarSync Worker v2.5', status: 'online' }, 200, corsHeaders);
     }
 
     const clientKey = request.headers.get('X-Sonar-Key') || '';
@@ -1007,7 +1007,7 @@ async function resolveSingleTrackMeta(trk, env, albumMemo = new Map()) {
         {
           headers: {
             Accept: 'application/json',
-            'User-Agent': 'SonarSyncPWA/2.4 (https://github.com/sonarsync)'
+            'User-Agent': 'SonarSyncPWA/2.5 (https://github.com/sonarsync)'
           }
         }
       ).then((r) => (r.ok ? r.json() : null));

@@ -76,34 +76,7 @@ export default function TrackList() {
     setTlSortBy('default');
   }, [currentCollection?.id]);
   const pauseRef = useRef(false);
-
-  if (loadingCollection) {
-    return (
-      <div className="space-y-6 py-4 animate-reveal">
-        <div className="flex flex-col sm:flex-row items-start sm:items-end gap-6">
-          <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-3xl skeleton-shimmer shrink-0" />
-          <div className="space-y-3 flex-1 w-full">
-            <div className="h-4 w-28 rounded-full skeleton-shimmer" />
-            <div className="h-9 w-2/3 rounded-xl skeleton-shimmer" />
-            <div className="h-4 w-1/3 rounded-lg skeleton-shimmer" />
-          </div>
-        </div>
-        <div className="space-y-2.5 pt-4">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="h-14 w-full rounded-2xl skeleton-shimmer" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (!currentCollection) {
-    return null;
-  }
-
-  const tracks = currentCollection.tracks || [];
-  const selectedTracks = tracks.filter((t) => t.selected);
-  const matchedSelectedTracks = selectedTracks.filter((t) => t.ytMatch?.url);
+  const tracks = currentCollection?.tracks || [];
 
   const { uniqueTlArtists, uniqueTlYears, uniqueTlGenres, missingMetaCount } = useMemo(() => {
     const aSet = new Set();
@@ -165,6 +138,33 @@ export default function TrackList() {
       return 0;
     });
   }, [tracks, tlArtistFilter, tlYearFilter, tlGenreFilter, tlSortBy]);
+
+  if (loadingCollection) {
+    return (
+      <div className="space-y-6 py-4 animate-reveal">
+        <div className="flex flex-col sm:flex-row items-start sm:items-end gap-6">
+          <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-3xl skeleton-shimmer shrink-0" />
+          <div className="space-y-3 flex-1 w-full">
+            <div className="h-4 w-28 rounded-full skeleton-shimmer" />
+            <div className="h-9 w-2/3 rounded-xl skeleton-shimmer" />
+            <div className="h-4 w-1/3 rounded-lg skeleton-shimmer" />
+          </div>
+        </div>
+        <div className="space-y-2.5 pt-4">
+          {[1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="h-14 w-full rounded-2xl skeleton-shimmer" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentCollection) {
+    return null;
+  }
+
+  const selectedTracks = tracks.filter((t) => t.selected);
+  const matchedSelectedTracks = selectedTracks.filter((t) => t.ytMatch?.url);
 
   const hasTlFilters =
     tlArtistFilter !== 'all' || tlYearFilter !== 'all' || tlGenreFilter !== 'all' || tlSortBy !== 'default';

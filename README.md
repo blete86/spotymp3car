@@ -9,18 +9,22 @@ Aplicación web progresiva (**PWA**) 100 % alojada en **GitHub Pages**, respalda
 ### A. Publicar o actualizar Frontend en GitHub Pages
 1. En tu repositorio de GitHub verifica en **Settings → Pages → Source** que esté seleccionado **GitHub Actions**.
 2. Abre **github.dev** pulsando `.` en tu repositorio.
-3. Descomprime `sonarsync_project_v2.4.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
+3. Descomprime `sonarsync_project_v2.5.zip` y arrastra todos sus archivos y carpetas (`.github`, `public`, `src`, `worker`, `index.html`, `package.json`, `README.md`, `PRUEBAS_VALIDACION.md`, etc.) a la raíz del explorador reemplazando los anteriores.
 4. Haz **Commit & Push**. En ~45 segundos GitHub Actions publicará la nueva versión.
 
 ### B. Actualizar Backend en Cloudflare Worker
 1. Entra en `dash.cloudflare.com` → **Workers & Pages** → tu Worker → **Edit code**.
-2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.4) y pulsa **Deploy**.
+2. Reemplaza el código completo por el contenido de `worker/worker.js` (v2.5) y pulsa **Deploy**.
 
 ---
 
 ## Historial Autoincremental de Revisiones (Changelog Acumulativo)
 
-* **v2.4 (Actual) — Precarga Anticipada de 10 s entre Canciones y Motor Cuádruple de Año y Género con Filtros/Ordenación Universal:**
+* **v2.5 (Actual) — Fix Crítico de Renderizado en URLs de Spotify, Persistencia de Vista Exacta al Refrescar (`F5`) y Botón `Anterior` con Re-escucha a 0 Cuota / 0 Basura:**
+  - **Solución al Pantalla en Blanco al Cargar URLs de Spotify (`TrackList.jsx` + `ViewErrorBoundary`):** Corregido el orden de ejecución de React Hooks (`useMemo` de filtros de año/género que en `v2.4` habían quedado debajo de los `return` tempranos de `loadingCollection` / `!currentCollection`, provocando que React desmontara la pantalla al recibir una colección de Spotify) e incorporado un escudo `ViewErrorBoundary` de recuperación automática.
+  - **Persistencia de Posición Exacta al Refrescar la Web (`F5`):** Al recargar el navegador, la aplicación permanece exactamente en la sección, álbum, playlist o pestaña de discografía donde estabas mediante una única ranura sobrescribible (`sonarsync_last_view_v1` sincronizada con `window.history.replaceState`) sin acumular basura en memoria.
+  - **Control Simétrico `Anterior` / `Siguiente` sin Gasto de Tokens ni Basura en Disco:** El botón **`Anterior`** (con etiqueta visible y tooltip indicando la canción previa) vuelve a reproducir cualquier pista ya escuchada leyendo directamente su `videoId` de 11 caracteres guardado en la cola/`resolvedUrlCache` (**0 llamadas a YouTube API, 0 tokens y 0 archivos de audio/vídeo en IndexedDB**), permite saltar a la última pista si la repetición de cola está activa o reiniciar desde `0:00` en la pista #1.
+* **v2.4 — Precarga Anticipada de 10 s entre Canciones y Motor Cuádruple de Año y Género con Filtros/Ordenación Universal:**
   - **Precarga Anticipada a Falta de 10 Segundos (`MiniPlayer.jsx` + `prefetchNextTrack`):** Cuando quedan `<= 10,5 s` para terminar la canción actual en una playlist o cola con *Auto-Siguiente* activo, SonarSync resuelve por adelantado la URL de YouTube de la siguiente pista, la pre-carga en silencio en un reproductor secundario oculto (*warm buffer* `cueVideoById`) y muestra el indicador `⚡ Lista: <siguiente canción>`, reduciendo drásticamente la espera al cambiar de pista.
   - **Motor Cuádruple de Año y Género (`worker/worker.js` v2.4) + Caché Local `trackMetaCache`:**
     - Solucionado el bloqueo de metadatos cuando iTunes aplicaba *rate-limit* a IPs de Cloudflare: ahora `/api/covers/hydrate` extrae **Año** y **Género** cruzando en cascada **iTunes ES**, **Deezer Track → Deezer Album** (`release_date` + `genres`, con caché por álbum), **Spotify Track Embed** (`isoString`) y **MusicBrainz Open API** (`first-release-date` + `tags`), invalidando entradas antiguas que solo tenían portada sin año/género.

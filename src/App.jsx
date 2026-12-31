@@ -20,6 +20,39 @@ import ConfirmModal from './components/ConfirmModal';
 import ThemeDropdown from './components/ThemeDropdown';
 import { Loader2, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
+class ViewErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMsg: '' };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, errorMsg: error?.message || 'Error inesperado de renderizado' };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-8 rounded-3xl theme-surface text-center space-y-4 my-6">
+          <p className="text-base font-extrabold text-red-400">
+            Se detectó un problema al mostrar esta vista
+          </p>
+          <p className="text-xs opacity-70 font-mono">{this.state.errorMsg}</p>
+          <button
+            type="button"
+            onClick={() => {
+              this.setState({ hasError: false, errorMsg: '' });
+              this.props.onRecover?.();
+            }}
+            className="theme-btn-primary px-5 py-2.5 text-xs"
+          >
+            Restablecer vista actual
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function WallpaperBackdrop() {
   const { wallpaper, resolveWallpaperObj, wallpaperDim, mode } = useApp();
   const wallMeta = resolveWallpaperObj(wallpaper);
@@ -52,6 +85,7 @@ function MainShell() {
   const {
     activeTab,
     navigateSection,
+    resetWorkspace,
     theme,
     isUnlocked,
     authChecking,
@@ -128,7 +162,7 @@ function MainShell() {
                 <ThemeDropdown />
               </div>
               <main className="max-w-6xl w-full mx-auto px-4 sm:px-8 pt-6 space-y-8">
-                {renderContent()}
+                <ViewErrorBoundary key={activeTab} onRecover={resetWorkspace}>{renderContent()}</ViewErrorBoundary>
               </main>
             </div>
           </>
@@ -136,7 +170,7 @@ function MainShell() {
           <>
             <Header activeTab={activeTab} onNavigate={navigateSection} />
             <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 space-y-8 flex-1">
-              {renderContent()}
+              <ViewErrorBoundary key={activeTab} onRecover={resetWorkspace}>{renderContent()}</ViewErrorBoundary>
             </main>
           </>
         )}

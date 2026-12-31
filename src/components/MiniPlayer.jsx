@@ -403,12 +403,29 @@ export default function MiniPlayer() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={playPrev}
-              disabled={playerIndex <= 0}
-              title="Canción anterior"
-              className="p-2 rounded-full theme-surface disabled:opacity-35 hover:opacity-100 transition"
+              onClick={() => {
+                // If at track #1 without loop, or >4s into track on first click, allow instant 0-quota jump to previous track or restart!
+                const canGoBackTrack = playerIndex > 0 || (loopQueue && playerQueue.length > 1);
+                if (!canGoBackTrack) {
+                  if (ytPlayerRef.current && typeof ytPlayerRef.current.seekTo === 'function') {
+                    ytPlayerRef.current.seekTo(0, true);
+                    setCurrentTime(0);
+                  }
+                  return;
+                }
+                playPrev();
+              }}
+              title={
+                playerIndex > 0
+                  ? `Canción anterior: ${playerQueue[playerIndex - 1]?.title || ''} (Instantánea · 0 cuota API)`
+                  : loopQueue && playerQueue.length > 1
+                  ? `Ir a la última pista: ${playerQueue[playerQueue.length - 1]?.title || ''} (0 cuota API)`
+                  : 'Reiniciar canción desde 0:00 (0 cuota API)'
+              }
+              className="px-2.5 py-2 rounded-full theme-surface hover:scale-105 active:scale-95 transition flex items-center gap-1"
             >
               <SkipBack className="w-4 h-4" />
+              <span className="hidden lg:inline text-[11px] font-bold">Anterior</span>
             </button>
 
             <button
@@ -437,9 +454,16 @@ export default function MiniPlayer() {
               type="button"
               onClick={playNext}
               disabled={!loopQueue && playerIndex >= playerQueue.length - 1}
-              title="Siguiente canción"
-              className="p-2 rounded-full theme-surface disabled:opacity-35 hover:opacity-100 transition"
+              title={
+                playerIndex < playerQueue.length - 1
+                  ? `Siguiente canción: ${playerQueue[playerIndex + 1]?.title || ''}`
+                  : loopQueue
+                  ? `Volver a #1: ${playerQueue[0]?.title || ''}`
+                  : 'Fin de la cola'
+              }
+              className="px-2.5 py-2 rounded-full theme-surface disabled:opacity-35 hover:scale-105 active:scale-95 transition flex items-center gap-1"
             >
+              <span className="hidden lg:inline text-[11px] font-bold">Siguiente</span>
               <SkipForward className="w-4 h-4" />
             </button>
           </div>

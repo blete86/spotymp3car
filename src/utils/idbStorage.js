@@ -161,7 +161,10 @@ export async function cleanUnnecessaryStorage({ trimSearchedHistory = true } = {
     'sonarsync_theme_v1',
     'sonarsync_theme_v2',
     'sonarsync_mode_v2',
-    'sonarsync_quota_v2'
+    'sonarsync_quota_v2',
+    'sonarsync_wallpaper_v1',
+    'sonarsync_wallpaper_dim_v1',
+    'sonarsync_wallpaper_dim_v2'
   ];
 
   for (const k of obsoleteKeys) {
@@ -176,7 +179,7 @@ export async function cleanUnnecessaryStorage({ trimSearchedHistory = true } = {
     try {
       const names = await caches.keys();
       for (const n of names) {
-        if (n !== 'sonarsync-v2.4') {
+        if (n !== 'sonarsync-v2.5') {
           await caches.delete(n);
           removedItems += 1;
         }
